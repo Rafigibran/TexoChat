@@ -1,0 +1,37 @@
+name: texochat
+description: "TexoChat, aplikasi chatbot BYOK memakai model dan saldo TexoAI milik pengguna."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.10.7
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  flutter_markdown: ^0.7.7
+  flutter_secure_storage: ^9.2.4
+  http: ^1.5.0
+  markdown: ^7.3.0
+  shared_preferences: ^2.5.3
+  url_launcher: ^6.3.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  fonts:
+    - family: Roboto
+      fonts:
+        - asset: assets/fonts/Roboto-Regular.ttf
+        - asset: assets/fonts/Roboto-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Roboto-Bold.ttf
+          weight: 700
+    - family: serif
+      fonts:
+        - asset: assets/fonts/LiberationSerif-Regular.ttf
