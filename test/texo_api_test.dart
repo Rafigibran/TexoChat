@@ -2,6 +2,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:texochat/texo_api.dart';
 
 void main() {
+  test('tautan top up dan kunci menuju dasbor TexoAI', () {
+    expect(TexoLinks.topUp, 'https://texoai.web.id/dasbor/beli');
+    expect(TexoLinks.keys, 'https://texoai.web.id/dasbor/kunci');
+  });
+
   group('SseParser', () {
     test('menggabungkan chunk yang terpotong di tengah baris', () {
       final parser = SseParser();

@@ -4,13 +4,13 @@ TexoChat adalah aplikasi chatbot Android dengan sistem BYOK, singkatan dari brin
 
 Package aplikasi: `com.wizardnative.texochat`
 
-Versi: `1.0.0+1`
+Versi: `1.0.1+2`
 
 ## Cara memakai
 
 1. Daftar di https://texoai.web.id/daftar
-2. Top up saldo di https://texoai.web.id/topup
-3. Buat kunci API di https://texoai.web.id/kunci
+2. Top up saldo di https://texoai.web.id/dasbor/beli
+3. Buat kunci API di https://texoai.web.id/dasbor/kunci
 4. Buka TexoChat, tempel kunci yang berawalan `texo-`, lalu ketuk Periksa kunci dan mulai.
 5. Pilih model, lalu mulai bertanya. Biaya mengikuti harga dan saldo akun TexoAI pengguna.
 

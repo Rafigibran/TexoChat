@@ -7,8 +7,8 @@ import 'models.dart';
 
 class TexoLinks {
   static const register = 'https://texoai.web.id/daftar';
-  static const topUp = 'https://texoai.web.id/topup';
-  static const keys = 'https://texoai.web.id/kunci';
+  static const topUp = 'https://texoai.web.id/dasbor/beli';
+  static const keys = 'https://texoai.web.id/dasbor/kunci';
   static const guide = 'https://texoai.web.id/panduan';
   static const models = 'https://texoai.web.id/model';
   static const pricing = 'https://texoai.web.id/harga';
