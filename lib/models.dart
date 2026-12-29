@@ -103,6 +103,13 @@ class TexoModel {
   final double? requestPrice;
   final bool supportsText;
 
+  bool get requiresFirstTopUp {
+    final providerName = (provider ?? '').toLowerCase();
+    return providerName.contains('anthropic') ||
+        id.toLowerCase().startsWith('claude') ||
+        name.toLowerCase().startsWith('claude');
+  }
+
   String? get priceLabel {
     if (inputPrice == null && outputPrice == null && requestPrice == null) {
       return null;

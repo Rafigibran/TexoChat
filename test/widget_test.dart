@@ -46,6 +46,11 @@ class FakeTexoApi extends TexoApi {
       outputPrice: 932,
     ),
     TexoModel(id: 'gpt-6-luna', name: 'GPT 6 Luna', provider: 'OpenAI'),
+    TexoModel(
+      id: 'claude-opus-5.6',
+      name: 'Claude Opus 5.6',
+      provider: 'Anthropic',
+    ),
   ];
 
   @override
@@ -197,5 +202,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Pesan paling baru'), findsOneWidget);
     expect(find.textContaining('Pesan paling awal'), findsNothing);
+  });
+
+  testWidgets('model Claude terkunci sampai pertama kali isi saldo', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      TexoChatApp(
+        keyStore: FakeKeyStore('texo-test'),
+        localStore: await fakeStore(),
+        apiFactory: (_) => FakeTexoApi(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('DeepSeek V4 Flash'));
+    await tester.pumpAndSettle();
+    expect(find.text('Claude Opus 5.6'), findsOneWidget);
+    expect(find.text('Premium'), findsOneWidget);
+    expect(
+      find.textContaining('Tersedia setelah pertama kali isi saldo'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Claude Opus 5.6'));
+    await tester.pumpAndSettle();
+    expect(find.text('Top up sekarang'), findsOneWidget);
+    expect(find.text('Sudah pernah isi saldo'), findsOneWidget);
   });
 }

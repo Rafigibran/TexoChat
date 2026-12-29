@@ -24,7 +24,7 @@ TexoChat tidak mempunyai backend, saldo internal, atau kunci API bawaan. Aplikas
 | | |
 |---|---|
 | Package | `com.wizardnative.texochat` |
-| Versi | `1.0.3+4` |
+| Versi | `1.0.4+5` |
 | Platform | Android |
 | Bahasa antarmuka | Bahasa Indonesia |
 
@@ -42,7 +42,7 @@ TexoChat tidak mempunyai backend, saldo internal, atau kunci API bawaan. Aplikas
 - Render Markdown lengkap: judul, daftar, tabel, kutipan, dan blok kode.
 - Riwayat percakapan tersimpan lokal di HP, dengan pencarian, ganti judul, dan hapus percakapan.
 - Membuka aplikasi atau memilih percakapan lama langsung menampilkan pesan paling bawah.
-- Pemilih model dari `GET /v1/models`, digabung nama dan harga dari data publik TexoAI bila tersedia. Model tersimpan per percakapan.
+- Pemilih model dari `GET /v1/models`, digabung nama dan harga dari data publik TexoAI bila tersedia. Model tersimpan per percakapan. Model Claude berlabel Premium dan terkunci sampai pengguna pertama kali isi saldo, mengikuti aturan TexoAI, dengan tombol top up langsung dari pemilih model.
 - Pill saldo di bar atas, dengan rincian saldo dari `GET /v1/balance` dan pemakaian 30 hari dari `GET /v1/usage?days=30`.
 - Tombol top up dan buat kunci yang langsung membuka halaman dasbor TexoAI yang benar.
 - Dikte suara Bahasa Indonesia memakai layanan pengenalan suara Android.

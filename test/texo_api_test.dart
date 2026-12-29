@@ -1,10 +1,26 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:texochat/models.dart';
 import 'package:texochat/texo_api.dart';
 
 void main() {
   test('tautan top up dan kunci menuju dasbor TexoAI', () {
     expect(TexoLinks.topUp, 'https://texoai.web.id/dasbor/beli');
     expect(TexoLinks.keys, 'https://texoai.web.id/dasbor/kunci');
+  });
+
+  test('hanya model Claude yang wajib isi saldo pertama', () {
+    const claude = TexoModel(
+      id: 'claude-opus-5.6',
+      name: 'Claude Opus 5.6',
+      provider: 'Anthropic',
+    );
+    const gpt = TexoModel(
+      id: 'gpt-6-astra',
+      name: 'GPT 6 Astra',
+      provider: 'OpenAI',
+    );
+    expect(claude.requiresFirstTopUp, isTrue);
+    expect(gpt.requiresFirstTopUp, isFalse);
   });
 
   group('SseParser', () {

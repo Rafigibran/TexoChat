@@ -177,6 +177,7 @@ class _TexoChatAppState extends State<TexoChatApp> {
   TexoException? _balanceError;
 
   final _scaffoldKey = GlobalKey<ScaffoldState>();
+  final _navigatorKey = GlobalKey<NavigatorState>();
   final _composer = TextEditingController();
   final _scroll = ScrollController();
   bool _streaming = false;
@@ -461,6 +462,13 @@ class _TexoChatAppState extends State<TexoChatApp> {
 
   Future<void> _send({bool regenerate = false}) async {
     if (_streaming || _apiKey == null) return;
+    final selected = _selectedModel;
+    if (selected != null &&
+        selected.requiresFirstTopUp &&
+        !_settings.hasToppedUp) {
+      await _showLockedModelDialog(selected);
+      return;
+    }
     var conversation = _active;
     if (regenerate) {
       if (conversation == null || conversation.messages.isEmpty) return;
@@ -630,6 +638,7 @@ class _TexoChatAppState extends State<TexoChatApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: _navigatorKey,
       title: 'TexoChat',
       debugShowCheckedModeBanner: false,
       theme: _theme(Brightness.light),
@@ -1095,6 +1104,41 @@ class _TexoChatAppState extends State<TexoChatApp> {
     );
   }
 
+  Future<void> _showLockedModelDialog(TexoModel model) async {
+    final dialogHost = _navigatorKey.currentContext;
+    if (dialogHost == null) return;
+    final action = await showDialog<String>(
+      context: dialogHost,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(model.name),
+        content: const Text(
+          'Model Claude berlabel Premium di TexoAI dan tersedia setelah pertama kali isi saldo. Saldo hadiah pendaftaran tidak membuka model ini. Isi saldo dulu di TexoAI, lalu model ini bisa dipakai.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Batal'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop('sudah'),
+            child: const Text('Sudah pernah isi saldo'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop('topup'),
+            child: const Text('Top up sekarang'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (action == 'topup') {
+      await _openLink(TexoLinks.topUp);
+    } else if (action == 'sudah') {
+      await _saveSettings(_settings.copyWith(hasToppedUp: true));
+      await _selectModel(model);
+    }
+  }
+
   Future<void> _showModelSheet(BuildContext context) async {
     if (_models.isEmpty && !_modelsLoading) {
       unawaited(_refreshModels());
@@ -1106,6 +1150,7 @@ class _TexoChatAppState extends State<TexoChatApp> {
       builder: (sheetContext) => _ModelSheet(
         models: _models,
         selectedId: _selectedModelId,
+        hasToppedUp: _settings.hasToppedUp,
         loading: _modelsLoading,
         error: _modelsError,
         onRetry: () async {
@@ -1115,7 +1160,11 @@ class _TexoChatAppState extends State<TexoChatApp> {
         },
         onSelect: (model) async {
           Navigator.of(sheetContext).pop();
-          await _selectModel(model);
+          if (model.requiresFirstTopUp && !_settings.hasToppedUp) {
+            await _showLockedModelDialog(model);
+          } else {
+            await _selectModel(model);
+          }
         },
       ),
     );
@@ -1832,6 +1881,7 @@ class _ModelSheet extends StatefulWidget {
   const _ModelSheet({
     required this.models,
     required this.selectedId,
+    required this.hasToppedUp,
     required this.loading,
     required this.error,
     required this.onRetry,
@@ -1840,6 +1890,7 @@ class _ModelSheet extends StatefulWidget {
 
   final List<TexoModel> models;
   final String selectedId;
+  final bool hasToppedUp;
   final bool loading;
   final TexoException? error;
   final VoidCallback onRetry;
@@ -1920,24 +1971,58 @@ class _ModelSheetState extends State<_ModelSheet> {
       itemBuilder: (context, index) {
         final model = filtered[index];
         final selected = model.id == widget.selectedId;
+        final locked = model.requiresFirstTopUp && !widget.hasToppedUp;
         final details = [
           if (model.provider != null && model.provider!.isNotEmpty)
             model.provider!,
           model.id,
           if (model.priceLabel != null) model.priceLabel!,
+          if (locked) 'Tersedia setelah pertama kali isi saldo',
         ].join('\n');
         return ListTile(
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 4,
             vertical: 6,
           ),
-          title: Text(
-            model.name,
-            style: const TextStyle(fontWeight: FontWeight.w700),
+          title: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  model.name,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: locked
+                        ? theme.colorScheme.onSurface.withValues(alpha: 0.55)
+                        : null,
+                  ),
+                ),
+              ),
+              if (model.requiresFirstTopUp) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: const Text(
+                    'Premium',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ],
           ),
           subtitle: Text(details),
-          isThreeLine: model.priceLabel != null,
-          trailing: selected ? const Icon(Icons.check_circle) : null,
+          isThreeLine: model.priceLabel != null || locked,
+          trailing: locked
+              ? const Icon(Icons.lock_outline)
+              : selected
+              ? const Icon(Icons.check_circle)
+              : null,
           onTap: () => widget.onSelect(model),
         );
       },
@@ -2542,7 +2627,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 28),
           Text(
-            'TexoChat versi 1.0.3+4',
+            'TexoChat versi 1.0.4+5',
             textAlign: TextAlign.center,
             style: theme.textTheme.bodySmall,
           ),

@@ -36,23 +36,27 @@ class AppSettings {
     this.maxTokens = 1024,
     this.instructions = '',
     this.defaultModelId = 'deepseek-v4-flash',
+    this.hasToppedUp = false,
   });
 
   final ThemeMode themeMode;
   final int maxTokens;
   final String instructions;
   final String defaultModelId;
+  final bool hasToppedUp;
 
   AppSettings copyWith({
     ThemeMode? themeMode,
     int? maxTokens,
     String? instructions,
     String? defaultModelId,
+    bool? hasToppedUp,
   }) => AppSettings(
     themeMode: themeMode ?? this.themeMode,
     maxTokens: maxTokens ?? this.maxTokens,
     instructions: instructions ?? this.instructions,
     defaultModelId: defaultModelId ?? this.defaultModelId,
+    hasToppedUp: hasToppedUp ?? this.hasToppedUp,
   );
 }
 
@@ -64,6 +68,7 @@ class LocalStore {
   static const _maxTokensKey = 'texochat_max_tokens';
   static const _instructionsKey = 'texochat_instructions';
   static const _modelKey = 'texochat_default_model';
+  static const _toppedUpKey = 'texochat_has_topped_up';
 
   final SharedPreferences _prefs;
 
@@ -81,6 +86,7 @@ class LocalStore {
       maxTokens: (_prefs.getInt(_maxTokensKey) ?? 1024).clamp(128, 8192),
       instructions: _prefs.getString(_instructionsKey) ?? '',
       defaultModelId: _prefs.getString(_modelKey) ?? 'deepseek-v4-flash',
+      hasToppedUp: _prefs.getBool(_toppedUpKey) ?? false,
     );
   }
 
@@ -93,6 +99,7 @@ class LocalStore {
     await _prefs.setInt(_maxTokensKey, settings.maxTokens.clamp(128, 8192));
     await _prefs.setString(_instructionsKey, settings.instructions);
     await _prefs.setString(_modelKey, settings.defaultModelId);
+    await _prefs.setBool(_toppedUpKey, settings.hasToppedUp);
   }
 
   List<Conversation> loadConversations() {
