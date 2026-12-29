@@ -4,7 +4,7 @@ TexoChat adalah aplikasi chatbot Android dengan sistem BYOK, singkatan dari brin
 
 Package aplikasi: `com.wizardnative.texochat`
 
-Versi: `1.0.1+2`
+Versi: `1.0.2+3`
 
 ## Cara memakai
 

@@ -59,9 +59,34 @@ class FakeTexoApi extends TexoApi {
   }
 }
 
-Future<LocalStore> fakeStore({bool withConversation = false}) async {
+Future<LocalStore> fakeStore({
+  bool withConversation = false,
+  bool longConversation = false,
+}) async {
   final values = <String, Object>{};
-  if (withConversation) {
+  if (longConversation) {
+    values['texochat_conversations_v1'] = jsonEncode([
+      {
+        'id': 'uji-panjang',
+        'title': 'Percakapan panjang',
+        'modelId': 'deepseek-v4-flash',
+        'updatedAt': DateTime.now().toIso8601String(),
+        'messages': [
+          for (var i = 1; i <= 30; i++)
+            {
+              'role': i.isOdd ? 'user' : 'assistant',
+              'content': i == 1
+                  ? 'Pesan paling awal'
+                  : i == 30
+                  ? 'Pesan paling baru'
+                  : 'Pesan nomor $i dengan isi yang cukup panjang untuk memenuhi layar ponsel.',
+              'createdAt': DateTime.now().toIso8601String(),
+              if (i.isEven) 'model': 'deepseek-v4-flash',
+            },
+        ],
+      },
+    ]);
+  } else if (withConversation) {
     values['texochat_conversations_v1'] = jsonEncode([
       {
         'id': 'uji-1',
@@ -157,5 +182,20 @@ void main() {
     await tester.tap(find.byIcon(Icons.arrow_upward));
     await tester.pumpAndSettle();
     expect(find.textContaining('Jawaban uji.'), findsOneWidget);
+  });
+
+  testWidgets('percakapan panjang dibuka di pesan paling bawah', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      TexoChatApp(
+        keyStore: FakeKeyStore('texo-test'),
+        localStore: await fakeStore(longConversation: true),
+        apiFactory: (_) => FakeTexoApi(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Pesan paling baru'), findsOneWidget);
+    expect(find.textContaining('Pesan paling awal'), findsNothing);
   });
 }

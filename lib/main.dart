@@ -252,6 +252,7 @@ class _TexoChatAppState extends State<TexoChatApp> {
         _activeId = conversations.isEmpty ? null : conversations.first.id;
         _loading = false;
       });
+      _jumpToBottom();
       if (key != null && key.isNotEmpty) {
         await Future.wait([_refreshModels(), _refreshBalance()]);
       }
@@ -594,6 +595,17 @@ class _TexoChatAppState extends State<TexoChatApp> {
     _showMessage('Jawaban dihentikan. Bagian yang sudah masuk tetap disimpan.');
   }
 
+  void _jumpToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scroll.hasClients) return;
+      _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_scroll.hasClients) return;
+        _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      });
+    });
+  }
+
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_scroll.hasClients) return;
@@ -678,6 +690,7 @@ class _TexoChatAppState extends State<TexoChatApp> {
             Expanded(
               child: hasMessages
                   ? ListView.builder(
+                      key: ValueKey('percakapan-${active.id}'),
                       controller: _scroll,
                       padding: const EdgeInsets.fromLTRB(22, 18, 22, 24),
                       itemCount: active.messages.length,
@@ -837,7 +850,7 @@ class _TexoChatAppState extends State<TexoChatApp> {
               _chatError = null;
             });
             Navigator.of(context).pop();
-            _scrollToBottom();
+            _jumpToBottom();
           },
           onRename: (conversation) async {
             final title = await _askTitle(context, conversation.title);
@@ -2529,7 +2542,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 28),
           Text(
-            'TexoChat versi 1.0.1+2',
+            'TexoChat versi 1.0.2+3',
             textAlign: TextAlign.center,
             style: theme.textTheme.bodySmall,
           ),
