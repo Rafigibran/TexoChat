@@ -7,6 +7,7 @@ import 'package:texochat/main.dart';
 import 'package:texochat/models.dart';
 import 'package:texochat/store.dart';
 import 'package:texochat/texo_api.dart';
+import 'package:texochat/update_service.dart';
 
 class FakeKeyStore implements KeyStore {
   FakeKeyStore(this.key);
@@ -227,5 +228,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Top up sekarang'), findsOneWidget);
     expect(find.text('Sudah pernah isi saldo'), findsOneWidget);
+  });
+
+  testWidgets('dialog pembaruan menampilkan versi dan yang terbaru', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      TexoChatApp(
+        keyStore: FakeKeyStore('texo-test'),
+        localStore: await fakeStore(),
+        apiFactory: (_) => FakeTexoApi(),
+        updateChecker: () async => const AppUpdate(
+          tag: 'v9.9.9',
+          version: '9.9.9',
+          title: 'TexoChat 9.9.9',
+          notes: '- Fitur contoh terbaru',
+          releaseUrl: 'https://github.com/Rafigibran/TexoChat/releases',
+          apkUrl: 'https://example.com/texochat.apk',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Pembaruan tersedia'), findsOneWidget);
+    expect(find.text('Versi kamu: $texoChatVersion'), findsOneWidget);
+    expect(find.text('Versi terbaru: 9.9.9'), findsOneWidget);
+    expect(find.textContaining('Fitur contoh terbaru'), findsOneWidget);
+    expect(find.text('Unduh APK'), findsOneWidget);
   });
 }

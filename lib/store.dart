@@ -37,6 +37,8 @@ class AppSettings {
     this.instructions = '',
     this.defaultModelId = 'deepseek-v4-flash',
     this.hasToppedUp = false,
+    this.lastUpdateCheckMs = 0,
+    this.dismissedUpdateTag = '',
   });
 
   final ThemeMode themeMode;
@@ -44,6 +46,8 @@ class AppSettings {
   final String instructions;
   final String defaultModelId;
   final bool hasToppedUp;
+  final int lastUpdateCheckMs;
+  final String dismissedUpdateTag;
 
   AppSettings copyWith({
     ThemeMode? themeMode,
@@ -51,12 +55,16 @@ class AppSettings {
     String? instructions,
     String? defaultModelId,
     bool? hasToppedUp,
+    int? lastUpdateCheckMs,
+    String? dismissedUpdateTag,
   }) => AppSettings(
     themeMode: themeMode ?? this.themeMode,
     maxTokens: maxTokens ?? this.maxTokens,
     instructions: instructions ?? this.instructions,
     defaultModelId: defaultModelId ?? this.defaultModelId,
     hasToppedUp: hasToppedUp ?? this.hasToppedUp,
+    lastUpdateCheckMs: lastUpdateCheckMs ?? this.lastUpdateCheckMs,
+    dismissedUpdateTag: dismissedUpdateTag ?? this.dismissedUpdateTag,
   );
 }
 
@@ -69,6 +77,8 @@ class LocalStore {
   static const _instructionsKey = 'texochat_instructions';
   static const _modelKey = 'texochat_default_model';
   static const _toppedUpKey = 'texochat_has_topped_up';
+  static const _updateCheckKey = 'texochat_last_update_check';
+  static const _dismissedUpdateKey = 'texochat_dismissed_update';
 
   final SharedPreferences _prefs;
 
@@ -87,6 +97,8 @@ class LocalStore {
       instructions: _prefs.getString(_instructionsKey) ?? '',
       defaultModelId: _prefs.getString(_modelKey) ?? 'deepseek-v4-flash',
       hasToppedUp: _prefs.getBool(_toppedUpKey) ?? false,
+      lastUpdateCheckMs: _prefs.getInt(_updateCheckKey) ?? 0,
+      dismissedUpdateTag: _prefs.getString(_dismissedUpdateKey) ?? '',
     );
   }
 
@@ -100,6 +112,8 @@ class LocalStore {
     await _prefs.setString(_instructionsKey, settings.instructions);
     await _prefs.setString(_modelKey, settings.defaultModelId);
     await _prefs.setBool(_toppedUpKey, settings.hasToppedUp);
+    await _prefs.setInt(_updateCheckKey, settings.lastUpdateCheckMs);
+    await _prefs.setString(_dismissedUpdateKey, settings.dismissedUpdateTag);
   }
 
   List<Conversation> loadConversations() {

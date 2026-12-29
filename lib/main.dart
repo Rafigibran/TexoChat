@@ -10,6 +10,7 @@ import 'models.dart';
 import 'speech_service.dart';
 import 'store.dart';
 import 'texo_api.dart';
+import 'update_service.dart';
 
 typedef ApiFactory = TexoApi Function(String apiKey);
 
@@ -138,12 +139,14 @@ class TexoChatApp extends StatefulWidget {
     this.localStore,
     this.apiFactory,
     this.speechService,
+    this.updateChecker,
   });
 
   final KeyStore? keyStore;
   final LocalStore? localStore;
   final ApiFactory? apiFactory;
   final SpeechService? speechService;
+  final UpdateChecker? updateChecker;
 
   @override
   State<TexoChatApp> createState() => _TexoChatAppState();
@@ -154,6 +157,8 @@ class _TexoChatAppState extends State<TexoChatApp> {
   late final ApiFactory _apiFactory =
       widget.apiFactory ?? ((key) => TexoApi(key));
   late final SpeechService _speech = widget.speechService ?? SpeechService();
+  late final UpdateChecker _updateChecker =
+      widget.updateChecker ?? fetchLatestTexoChatUpdate;
 
   LocalStore? _store;
   AppSettings _settings = const AppSettings();
@@ -254,6 +259,7 @@ class _TexoChatAppState extends State<TexoChatApp> {
         _loading = false;
       });
       _jumpToBottom();
+      unawaited(_checkUpdate(manual: false));
       if (key != null && key.isNotEmpty) {
         await Future.wait([_refreshModels(), _refreshBalance()]);
       }
@@ -1104,6 +1110,101 @@ class _TexoChatAppState extends State<TexoChatApp> {
     );
   }
 
+  Future<void> _checkUpdate({required bool manual}) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (!manual &&
+        now - _settings.lastUpdateCheckMs <
+            const Duration(hours: 12).inMilliseconds) {
+      return;
+    }
+    final update = await _updateChecker();
+    if (!mounted) return;
+    await _saveSettings(_settings.copyWith(lastUpdateCheckMs: now));
+    if (!mounted) return;
+    if (update == null) {
+      if (manual) {
+        _showMessage(
+          'Belum ada rilis TexoChat di GitHub, atau GitHub tidak bisa dihubungi.',
+        );
+      }
+      return;
+    }
+    if (!isNewerVersion(update.version, texoChatVersion)) {
+      if (manual) {
+        _showMessage(
+          'TexoChat kamu sudah versi terbaru, versi $texoChatVersion.',
+        );
+      }
+      return;
+    }
+    if (!manual && update.tag == _settings.dismissedUpdateTag) return;
+    await _showUpdateDialog(update);
+  }
+
+  Future<void> _showUpdateDialog(AppUpdate update) async {
+    final host = _navigatorKey.currentContext;
+    if (host == null) return;
+    final action = await showDialog<String>(
+      context: host,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Pembaruan tersedia'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  update.title,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text('Versi kamu: $texoChatVersion'),
+                Text(
+                  'Versi terbaru: ${update.version}',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Yang terbaru',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                _MarkdownContent(content: update.notes, onOpenLink: _openLink),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop('nanti'),
+            child: const Text('Nanti'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop('rilis'),
+            child: const Text('Lihat rilis'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop('unduh'),
+            child: Text(update.apkUrl == null ? 'Buka rilis' : 'Unduh APK'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (action == 'nanti') {
+      await _saveSettings(_settings.copyWith(dismissedUpdateTag: update.tag));
+    } else if (action == 'rilis') {
+      await _openLink(update.releaseUrl);
+    } else if (action == 'unduh') {
+      await _openLink(update.downloadUrl);
+    }
+  }
+
   Future<void> _showLockedModelDialog(TexoModel model) async {
     final dialogHost = _navigatorKey.currentContext;
     if (dialogHost == null) return;
@@ -1235,6 +1336,7 @@ class _TexoChatAppState extends State<TexoChatApp> {
             _showMessage('Semua percakapan lokal dihapus.');
           },
           onOpenLink: _openLink,
+          onCheckUpdate: () => _checkUpdate(manual: true),
         ),
       ),
     );
@@ -2397,6 +2499,7 @@ class SettingsScreen extends StatefulWidget {
     required this.onDeleteKey,
     required this.onClearConversations,
     required this.onOpenLink,
+    required this.onCheckUpdate,
   });
 
   final AppSettings settings;
@@ -2406,6 +2509,7 @@ class SettingsScreen extends StatefulWidget {
   final Future<void> Function() onDeleteKey;
   final Future<void> Function() onClearConversations;
   final Future<void> Function(String url) onOpenLink;
+  final Future<void> Function() onCheckUpdate;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -2625,9 +2729,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onPressed: widget.onClearConversations,
             child: const Text('Hapus semua percakapan lokal'),
           ),
+          const SizedBox(height: 34),
+          Text('Pembaruan', style: theme.textTheme.titleLarge),
+          const SizedBox(height: 8),
+          Text(
+            'Versi kamu $texoChatVersion. Pembaruan diambil dari GitHub Release TexoChat, lengkap dengan catatan yang terbaru.',
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton(
+            onPressed: widget.onCheckUpdate,
+            child: const Text('Periksa pembaruan'),
+          ),
           const SizedBox(height: 28),
           Text(
-            'TexoChat versi 1.0.4+5',
+            'TexoChat versi $texoChatVersion',
             textAlign: TextAlign.center,
             style: theme.textTheme.bodySmall,
           ),

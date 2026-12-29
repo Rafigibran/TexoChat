@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:texochat/models.dart';
 import 'package:texochat/texo_api.dart';
+import 'package:texochat/update_service.dart';
 
 void main() {
   test('tautan top up dan kunci menuju dasbor TexoAI', () {
@@ -21,6 +22,27 @@ void main() {
     );
     expect(claude.requiresFirstTopUp, isTrue);
     expect(gpt.requiresFirstTopUp, isFalse);
+  });
+
+  test('rilis GitHub dibaca versi, catatan, dan APK-nya', () {
+    final update = parseGitHubRelease({
+      'tag_name': 'v1.2.0',
+      'name': 'TexoChat 1.2.0',
+      'body': '- Mode baru\n- Perbaikan chat',
+      'html_url': 'https://github.com/Rafigibran/TexoChat/releases/tag/v1.2.0',
+      'assets': [
+        {
+          'name': 'texochat.apk',
+          'browser_download_url': 'https://example.com/texochat.apk',
+        },
+      ],
+    });
+    expect(update?.version, '1.2.0');
+    expect(update?.notes, contains('Mode baru'));
+    expect(update?.apkUrl, 'https://example.com/texochat.apk');
+    expect(isNewerVersion('1.2.0', '1.1.0'), isTrue);
+    expect(isNewerVersion('v1.1.0', '1.1.0'), isFalse);
+    expect(isNewerVersion('1.0.9', '1.1.0'), isFalse);
   });
 
   group('SseParser', () {
