@@ -60,4 +60,4 @@ jobs:
         with:
           name: texochat-apk
           path: build/app/outputs/flutter-apk/app-release.apk
-          if-no-files-found: error
+          if-no-files-found: error.
