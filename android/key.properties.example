@@ -1,0 +1,4 @@
+storePassword=GANTI_DENGAN_KATA_SANDI_KEYSTORE
+keyPassword=GANTI_DENGAN_KATA_SANDI_KEYSTORE
+keyAlias=texochat
+storeFile=release.keystore

@@ -2542,7 +2542,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 28),
           Text(
-            'TexoChat versi 1.0.2+3',
+            'TexoChat versi 1.0.3+4',
             textAlign: TextAlign.center,
             style: theme.textTheme.bodySmall,
           ),

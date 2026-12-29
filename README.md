@@ -4,7 +4,7 @@ TexoChat adalah aplikasi chatbot Android dengan sistem BYOK, singkatan dari brin
 
 Package aplikasi: `com.wizardnative.texochat`
 
-Versi: `1.0.2+3`
+Versi: `1.0.3+4`
 
 ## Cara memakai
 
@@ -59,11 +59,11 @@ build/app/outputs/flutter-apk/app-release.apk
 
 Workflow `.github/workflows/flutter-ci.yml` berjalan saat push ke `main`, pull request, dan pemicu manual. Workflow memasang Flutter 3.38.7, memeriksa format, menjalankan analyze dan test, membangun APK release, lalu mengunggah artifact bernama `texochat-apk`.
 
-Workflow ini tidak membutuhkan secret apa pun. Jangan pernah memasukkan kunci API TexoAI ke repo, workflow, atau kode aplikasi.
+Workflow membutuhkan empat secret signing di repo GitHub, di Settings, Secrets and variables, Actions: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, dan `ANDROID_KEY_PASSWORD`. Tanpa secret itu workflow berhenti sebelum build, supaya tidak ada APK debug yang tidak sengaja dibagikan sebagai versi terbaru. Jangan pernah memasukkan kunci API TexoAI, berkas keystore, atau kata sandi keystore ke repo, workflow, atau kode aplikasi.
 
 ## Batas yang perlu diketahui
 
-- APK dari build lokal dan CI saat ini memakai debug signing bawaan Flutter. APK cocok untuk dipasang dan diuji sendiri, belum siap rilis Play Store. Rilis resmi membutuhkan keystore pribadi pemilik aplikasi.
+- APK dari GitHub Actions ditandatangani keystore release pribadi pemilik bila empat secret signing terisi, sehingga versi baru bisa dipasang menimpa versi lama tanpa menghapus aplikasi, selama keystore yang sama dipakai terus dan versionCode naik. Build lokal tanpa `android/key.properties` masih memakai debug signing. Beralih dari APK debug ke APK release membutuhkan hapus instalasi satu kali.
 - Bentuk respons saldo dan pemakaian TexoAI tidak terdokumentasi tuntas di panduan publik. TexoChat membaca beberapa nama field yang masuk akal dan menampilkan nilai asli dari server. Bila bentuknya tidak dikenal, aplikasi memberi tahu dengan jujur dan menyediakan tombol dashboard TexoAI, bukan mengarang angka.
 - Harga model di pemilih model berasal dari data publik TexoAI bila tersedia. Biaya akhir selalu mengikuti catatan akun TexoAI pengguna.
 - Dikte suara memakai layanan pengenalan suara Android di HP pengguna. Ketersediaan dan kualitasnya bergantung pada perangkat.
