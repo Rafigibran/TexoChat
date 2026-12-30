@@ -24,7 +24,7 @@ TexoChat tidak mempunyai backend, saldo internal, atau kunci API bawaan. Aplikas
 | | |
 |---|---|
 | Package | `com.wizardnative.texochat` |
-| Versi | `1.1.0+6` |
+| Versi | `1.2.0+7` |
 | Platform | Android |
 | Bahasa antarmuka | Bahasa Indonesia |
 
@@ -49,6 +49,7 @@ TexoChat tidak mempunyai backend, saldo internal, atau kunci API bawaan. Aplikas
 - Tema Sistem, Terang, dan Gelap dengan warna krem hangat.
 - Pengaturan batas token keluaran dan instruksi khusus opsional.
 - Pesan error yang jelas untuk kunci salah, saldo habis, batas laju, dan gangguan server, lengkap dengan tombol tindak lanjutnya.
+- Buat gambar dari teks memakai model gambar TexoAI, misalnya Gambar AI Otomatis, Nano Banana 2, GPT Image, dan Grok Imagine, dengan pilihan bentuk Kotak, Lebar, atau Tinggi. Hasil gambar tampil di percakapan dan tersimpan di riwayat lokal.
 - Pemeriksa pembaruan dari GitHub Release. Aplikasi memberi tahu versi kamu, versi terbaru, dan catatan rilis yang ditulis pemilik, lalu menyediakan tombol unduh APK. Pemeriksaan otomatis paling sering 12 jam sekali dan bisa juga dijalankan manual dari Pengaturan.
 
 ## Screenshot

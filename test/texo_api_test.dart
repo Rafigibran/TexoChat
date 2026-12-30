@@ -45,6 +45,26 @@ void main() {
     expect(isNewerVersion('1.0.9', '1.1.0'), isFalse);
   });
 
+  test('parseGeneratedImage membaca url dan base64', () {
+    expect(
+      parseGeneratedImage({
+        'data': [
+          {'url': 'https://example.com/a.png'},
+        ],
+      })?.url,
+      'https://example.com/a.png',
+    );
+    expect(
+      parseGeneratedImage({
+        'data': [
+          {'b64_json': 'abc'},
+        ],
+      })?.base64,
+      'abc',
+    );
+    expect(parseGeneratedImage({'data': []}), isNull);
+  });
+
   group('SseParser', () {
     test('menggabungkan chunk yang terpotong di tengah baris', () {
       final parser = SseParser();

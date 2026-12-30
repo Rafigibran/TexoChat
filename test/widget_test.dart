@@ -52,7 +52,25 @@ class FakeTexoApi extends TexoApi {
       name: 'Claude Opus 5.6',
       provider: 'Anthropic',
     ),
+    TexoModel(
+      id: 'bwr-image',
+      name: 'Gambar AI Otomatis',
+      provider: 'Pilihan otomatis',
+      kind: 'image',
+      imagePrice: 660,
+      supportsText: false,
+    ),
   ];
+
+  @override
+  Future<GeneratedImage> generateImage({
+    required String modelId,
+    required String prompt,
+    String size = '1024x1024',
+  }) async => const GeneratedImage(
+    base64:
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAAAAgAB4iG8MwAAAABJRU5ErkJggg==',
+  );
 
   @override
   Stream<String> streamChat({
@@ -254,5 +272,33 @@ void main() {
     expect(find.text('Versi terbaru: 9.9.9'), findsOneWidget);
     expect(find.textContaining('Fitur contoh terbaru'), findsOneWidget);
     expect(find.text('Unduh APK'), findsOneWidget);
+  });
+
+  testWidgets('mode gambar membuat gambar dari deskripsi', (tester) async {
+    await tester.pumpWidget(
+      TexoChatApp(
+        keyStore: FakeKeyStore('texo-test'),
+        localStore: await fakeStore(),
+        apiFactory: (_) => FakeTexoApi(),
+        updateChecker: () async => null,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Buat gambar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Gambar AI Otomatis'), findsOneWidget);
+    expect(find.text('Kotak'), findsOneWidget);
+    await tester.enterText(
+      find.byType(TextField).last,
+      'kucing oranye membaca buku',
+    );
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.arrow_upward));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Gambar dibuat dengan Gambar AI Otomatis'),
+      findsOneWidget,
+    );
+    expect(find.byType(Image), findsOneWidget);
   });
 }

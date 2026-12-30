@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -190,6 +191,9 @@ class _TexoChatAppState extends State<TexoChatApp> {
   TexoException? _chatError;
   bool _listening = false;
   String _dictationBase = '';
+  bool _imageMode = false;
+  String _imageModelId = TexoApi.defaultImageModelId;
+  String _imageSize = '1024x1024';
 
   Conversation? get _active {
     for (final conversation in _conversations) {
@@ -207,7 +211,16 @@ class _TexoChatAppState extends State<TexoChatApp> {
     return null;
   }
 
-  String get _selectedModelName => _selectedModel?.name ?? _selectedModelId;
+  TexoModel? get _selectedImageModel {
+    for (final model in _models) {
+      if (model.id == _imageModelId) return model;
+    }
+    return null;
+  }
+
+  String get _selectedModelName => _imageMode
+      ? (_selectedImageModel?.name ?? 'Gambar AI Otomatis')
+      : (_selectedModel?.name ?? _selectedModelId);
 
   @override
   void initState() {
@@ -291,14 +304,16 @@ class _TexoChatAppState extends State<TexoChatApp> {
       if (!mounted) return;
       String? notice;
       var draftModelId = _draftModelId;
-      if (!models.any((model) => model.id == draftModelId)) {
+      if (!models.any((model) => model.id == draftModelId && !model.isImage)) {
         notice =
             'Model tersimpan tidak ada lagi di katalog TexoAI. TexoChat memakai DeepSeek V4 Flash.';
         draftModelId = TexoApi.defaultModelId;
       }
       var changedConversation = false;
       for (final conversation in _conversations) {
-        if (!models.any((model) => model.id == conversation.modelId)) {
+        if (!models.any(
+          (model) => model.id == conversation.modelId && !model.isImage,
+        )) {
           conversation.modelId = TexoApi.defaultModelId;
           changedConversation = true;
           notice ??=
@@ -429,6 +444,14 @@ class _TexoChatAppState extends State<TexoChatApp> {
   }
 
   Future<void> _selectModel(TexoModel model) async {
+    if (model.isImage) {
+      setState(() {
+        _imageModelId = model.id;
+        _imageMode = true;
+        _modelNotice = null;
+      });
+      return;
+    }
     final active = _active;
     setState(() {
       if (active == null) {
@@ -468,6 +491,10 @@ class _TexoChatAppState extends State<TexoChatApp> {
 
   Future<void> _send({bool regenerate = false}) async {
     if (_streaming || _apiKey == null) return;
+    if (_imageMode) {
+      await _sendImage(regenerate: regenerate);
+      return;
+    }
     final selected = _selectedModel;
     if (selected != null &&
         selected.requiresFirstTopUp &&
@@ -590,6 +617,88 @@ class _TexoChatAppState extends State<TexoChatApp> {
           cancelOnError: true,
         );
     await completer.future;
+  }
+
+  Future<void> _sendImage({bool regenerate = false}) async {
+    var conversation = _active;
+    String prompt;
+    if (regenerate) {
+      if (conversation == null || conversation.messages.isEmpty) return;
+      if (conversation.messages.last.role == 'assistant') {
+        conversation.messages.removeLast();
+      }
+      if (conversation.messages.isEmpty ||
+          conversation.messages.last.role != 'user') {
+        return;
+      }
+      prompt = conversation.messages.last.content;
+    } else {
+      prompt = _composer.text.trim();
+      if (prompt.isEmpty) return;
+      conversation ??= Conversation(
+        id: DateTime.now().microsecondsSinceEpoch.toString(),
+        title: prompt.length > 42 ? '${prompt.substring(0, 42)}...' : prompt,
+        modelId: _draftModelId,
+        messages: [],
+        updatedAt: DateTime.now(),
+      );
+      if (!_conversations.any((item) => item.id == conversation!.id)) {
+        _conversations.insert(0, conversation);
+      }
+      conversation.messages.add(
+        ChatMessage(role: 'user', content: prompt, createdAt: DateTime.now()),
+      );
+      _composer.clear();
+    }
+    final activeConversation = conversation;
+    final assistant = ChatMessage(
+      role: 'assistant',
+      content: 'Membuat gambar...',
+      createdAt: DateTime.now(),
+      model: _imageModelId,
+    );
+    activeConversation.messages.add(assistant);
+    activeConversation.updatedAt = DateTime.now();
+    setState(() {
+      _activeId = activeConversation.id;
+      _streaming = true;
+      _chatError = null;
+    });
+    await _saveConversations();
+    _scrollToBottom();
+    final api = _api;
+    if (api == null) {
+      setState(() => _streaming = false);
+      return;
+    }
+    try {
+      final image = await api.generateImage(
+        modelId: _imageModelId,
+        prompt: prompt,
+        size: _imageSize,
+      );
+      assistant.imageUrl = image.url;
+      assistant.imageBase64 = image.base64;
+      assistant.content =
+          'Gambar dibuat dengan ${_selectedImageModel?.name ?? _imageModelId}.';
+      activeConversation.updatedAt = DateTime.now();
+      if (mounted) setState(() => _streaming = false);
+      await _saveConversations();
+      _scrollToBottom();
+      unawaited(_refreshBalance());
+    } on TexoException catch (error) {
+      activeConversation.messages.remove(assistant);
+      activeConversation.updatedAt = DateTime.now();
+      if (mounted) {
+        setState(() {
+          _streaming = false;
+          _chatError = error;
+        });
+      }
+      await _saveConversations();
+    } finally {
+      api.close();
+    }
   }
 
   Future<void> _stopStreaming() async {
@@ -973,8 +1082,10 @@ class _TexoChatAppState extends State<TexoChatApp> {
               maxLines: 5,
               textInputAction: TextInputAction.newline,
               onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                hintText: 'Tanya apa saja hari ini?',
+              decoration: InputDecoration(
+                hintText: _imageMode
+                    ? 'Gambarkan yang kamu mau...'
+                    : 'Tanya apa saja hari ini?',
                 filled: false,
                 border: InputBorder.none,
                 enabledBorder: InputBorder.none,
@@ -982,6 +1093,25 @@ class _TexoChatAppState extends State<TexoChatApp> {
                 contentPadding: EdgeInsets.symmetric(vertical: 8),
               ),
             ),
+            if (_imageMode) ...[
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final entry in const [
+                    ('1024x1024', 'Kotak'),
+                    ('1792x1024', 'Lebar'),
+                    ('1024x1792', 'Tinggi'),
+                  ])
+                    ChoiceChip(
+                      label: Text(entry.$2),
+                      selected: _imageSize == entry.$1,
+                      onSelected: (_) => setState(() => _imageSize = entry.$1),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 2),
+            ],
             Row(
               children: [
                 IconButton(
@@ -1007,6 +1137,22 @@ class _TexoChatAppState extends State<TexoChatApp> {
                         ),
                       ),
                     ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: _imageMode ? 'Mode teks' : 'Buat gambar',
+                  onPressed: _streaming
+                      ? null
+                      : () => setState(() => _imageMode = !_imageMode),
+                  style: IconButton.styleFrom(
+                    backgroundColor: _imageMode
+                        ? theme.colorScheme.surfaceContainerHighest
+                        : null,
+                  ),
+                  icon: Icon(
+                    _imageMode
+                        ? Icons.chat_bubble_outline
+                        : Icons.image_outlined,
                   ),
                 ),
                 if (_speech.isSupported)
@@ -1074,6 +1220,17 @@ class _TexoChatAppState extends State<TexoChatApp> {
                 onTap: () {
                   Navigator.of(sheetContext).pop();
                   _newConversation();
+                },
+              ),
+              _SheetAction(
+                icon: Icons.image_outlined,
+                title: _imageMode ? 'Mode teks' : 'Buat gambar',
+                subtitle: _imageMode
+                    ? 'Kembali bertanya dengan teks'
+                    : 'Tulis deskripsi, AI membuat gambarnya',
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  setState(() => _imageMode = !_imageMode);
                 },
               ),
               _SheetAction(
@@ -1249,8 +1406,10 @@ class _TexoChatAppState extends State<TexoChatApp> {
       isScrollControlled: true,
       showDragHandle: true,
       builder: (sheetContext) => _ModelSheet(
-        models: _models,
-        selectedId: _selectedModelId,
+        models: _models
+            .where((model) => _imageMode ? model.isImage : !model.isImage)
+            .toList(),
+        selectedId: _imageMode ? _imageModelId : _selectedModelId,
         hasToppedUp: _settings.hasToppedUp,
         loading: _modelsLoading,
         error: _modelsError,
@@ -1544,6 +1703,35 @@ class _MessageView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (message.imageUrl != null || message.imageBase64 != null) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: message.imageUrl != null
+                  ? Image.network(
+                      message.imageUrl!,
+                      fit: BoxFit.cover,
+                      loadingBuilder: (context, child, progress) =>
+                          progress == null
+                          ? child
+                          : const SizedBox(
+                              height: 220,
+                              child: Center(child: CircularProgressIndicator()),
+                            ),
+                      errorBuilder: (context, error, stackTrace) =>
+                          const SizedBox(
+                            height: 160,
+                            child: Center(
+                              child: Text('Gambar tidak bisa dimuat.'),
+                            ),
+                          ),
+                    )
+                  : Image.memory(
+                      base64Decode(message.imageBase64!),
+                      fit: BoxFit.cover,
+                    ),
+            ),
+            const SizedBox(height: 10),
+          ],
           _MarkdownContent(content: content, onOpenLink: onOpenLink),
           if (isStreaming) ...[
             const SizedBox(height: 10),
@@ -1568,6 +1756,13 @@ class _MessageView extends StatelessWidget {
                   onPressed: onCopy,
                   icon: const Icon(Icons.copy_outlined, size: 19),
                 ),
+                if (message.imageUrl != null)
+                  IconButton(
+                    tooltip: 'Buka gambar',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => onOpenLink(message.imageUrl!),
+                    icon: const Icon(Icons.open_in_new, size: 19),
+                  ),
                 if (onRegenerate != null)
                   IconButton(
                     tooltip: 'Buat ulang jawaban',

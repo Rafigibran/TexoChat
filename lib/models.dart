@@ -4,12 +4,16 @@ class ChatMessage {
     required this.content,
     required this.createdAt,
     this.model,
+    this.imageUrl,
+    this.imageBase64,
   });
 
   final String role;
   String content;
   final DateTime createdAt;
   final String? model;
+  String? imageUrl;
+  String? imageBase64;
 
   bool get isUser => role == 'user';
 
@@ -18,6 +22,8 @@ class ChatMessage {
     'content': content,
     'createdAt': createdAt.toIso8601String(),
     'model': model,
+    'imageUrl': imageUrl,
+    'imageBase64': imageBase64,
   };
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) => ChatMessage(
@@ -27,6 +33,8 @@ class ChatMessage {
         DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
         DateTime.now(),
     model: json['model']?.toString(),
+    imageUrl: json['imageUrl']?.toString(),
+    imageBase64: json['imageBase64']?.toString(),
   );
 }
 
@@ -92,6 +100,8 @@ class TexoModel {
     this.inputPrice,
     this.outputPrice,
     this.requestPrice,
+    this.imagePrice,
+    this.kind,
     this.supportsText = true,
   });
 
@@ -101,7 +111,11 @@ class TexoModel {
   final double? inputPrice;
   final double? outputPrice;
   final double? requestPrice;
+  final double? imagePrice;
+  final String? kind;
   final bool supportsText;
+
+  bool get isImage => kind == 'image';
 
   bool get requiresFirstTopUp {
     final providerName = (provider ?? '').toLowerCase();
@@ -111,6 +125,9 @@ class TexoModel {
   }
 
   String? get priceLabel {
+    if (isImage && imagePrice != null) {
+      return '${formatRupiah(imagePrice!)} per gambar';
+    }
     if (inputPrice == null && outputPrice == null && requestPrice == null) {
       return null;
     }
@@ -128,6 +145,8 @@ class TexoModel {
     inputPrice: other.inputPrice ?? inputPrice,
     outputPrice: other.outputPrice ?? outputPrice,
     requestPrice: other.requestPrice ?? requestPrice,
+    imagePrice: other.imagePrice ?? imagePrice,
+    kind: other.kind ?? kind,
     supportsText: other.supportsText,
   );
 }
@@ -199,4 +218,12 @@ String formatRupiah(double value) {
   }
   final text = value.toStringAsFixed(value.abs() < 10 ? 2 : 1);
   return 'Rp${text.replaceAll('.', ',')}';
+}
+
+class GeneratedImage {
+  const GeneratedImage({this.url, this.base64, this.revisedPrompt});
+
+  final String? url;
+  final String? base64;
+  final String? revisedPrompt;
 }

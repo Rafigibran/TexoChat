@@ -130,6 +130,7 @@ class TexoApi {
   static const baseUrl = 'https://texoai.web.id/v1';
   static const publicModelsUrl = 'https://texoai.web.id/model/data.json';
   static const defaultModelId = 'deepseek-v4-flash';
+  static const defaultImageModelId = 'bwr-image';
 
   final String apiKey;
   final http.Client _client;
@@ -226,19 +227,50 @@ class TexoApi {
     } catch (_) {
       metadata = const {};
     }
-    final merged = models
-        .map((model) {
-          final extra = metadata[model.id];
-          return extra == null ? model : model.mergedWith(extra);
-        })
-        .where((model) => model.supportsText)
-        .toList();
+    final merged = models.map((model) {
+      final extra = metadata[model.id];
+      return extra == null ? model : model.mergedWith(extra);
+    }).toList();
     merged.sort((a, b) {
       if (a.id == defaultModelId) return -1;
       if (b.id == defaultModelId) return 1;
       return a.name.toLowerCase().compareTo(b.name.toLowerCase());
     });
     return merged;
+  }
+
+  Future<GeneratedImage> generateImage({
+    required String modelId,
+    required String prompt,
+    String size = '1024x1024',
+  }) async {
+    try {
+      final response = await _client
+          .post(
+            Uri.parse('$baseUrl/images/generations'),
+            headers: _headers,
+            body: jsonEncode({
+              'model': modelId,
+              'prompt': prompt,
+              'size': size,
+              'n': 1,
+            }),
+          )
+          .timeout(const Duration(seconds: 180));
+      final decoded = _decodeResponse(response.statusCode, response.body);
+      final image = parseGeneratedImage(decoded);
+      if (image == null) {
+        throw const TexoException(
+          500,
+          'TexoAI tidak mengembalikan gambar. Coba lagi.',
+        );
+      }
+      return image;
+    } on TexoException {
+      rethrow;
+    } catch (_) {
+      throw const TexoException(0, 'Koneksi gagal.');
+    }
   }
 
   Stream<String> streamChat({
@@ -379,11 +411,15 @@ List<TexoModel> parsePublicModels(dynamic decoded) {
     double? input;
     double? output;
     double? request;
+    double? imagePrice;
     if (price is Map) {
       input = _asDouble(price['input'] ?? price['masukan']);
       output = _asDouble(price['output'] ?? price['keluaran']);
       request = _asDouble(
         price['per_permintaan'] ?? price['per_request'] ?? price['request'],
+      );
+      imagePrice = _asDouble(
+        price['per_gambar'] ?? price['per_image'] ?? price['image'],
       );
     }
     final abilities = item['kemampuan'] ?? item['capabilities'];
@@ -410,6 +446,8 @@ List<TexoModel> parsePublicModels(dynamic decoded) {
         inputPrice: input,
         outputPrice: output,
         requestPrice: request,
+        imagePrice: imagePrice,
+        kind: kind,
         supportsText: supportsText,
       ),
     );
@@ -596,4 +634,22 @@ int? _asInt(dynamic value) {
   if (value is num) return value.toInt();
   if (value is String) return int.tryParse(value);
   return null;
+}
+
+GeneratedImage? parseGeneratedImage(dynamic decoded) {
+  if (decoded is! Map) return null;
+  final data = decoded['data'];
+  if (data is! List || data.isEmpty) return null;
+  final first = data.first;
+  if (first is! Map) return null;
+  final url = first['url']?.toString();
+  final base64 = first['b64_json']?.toString();
+  if ((url == null || url.isEmpty) && (base64 == null || base64.isEmpty)) {
+    return null;
+  }
+  return GeneratedImage(
+    url: url == null || url.isEmpty ? null : url,
+    base64: base64 == null || base64.isEmpty ? null : base64,
+    revisedPrompt: first['revised_prompt']?.toString(),
+  );
 }
