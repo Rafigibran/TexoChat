@@ -3,10 +3,12 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:url_launcher/url_launcher.dart';
 
+import 'attachments.dart';
 import 'models.dart';
 import 'speech_service.dart';
 import 'store.dart';
@@ -194,6 +196,7 @@ class _TexoChatAppState extends State<TexoChatApp> {
   bool _imageMode = false;
   String _imageModelId = TexoApi.defaultImageModelId;
   String _imageSize = '1024x1024';
+  final List<ChatAttachment> _pendingAttachments = [];
 
   Conversation? get _active {
     for (final conversation in _conversations) {
@@ -440,6 +443,7 @@ class _TexoChatAppState extends State<TexoChatApp> {
       _draftModelId = _settings.defaultModelId;
       _chatError = null;
       _composer.clear();
+      _pendingAttachments.clear();
     });
   }
 
@@ -466,8 +470,8 @@ class _TexoChatAppState extends State<TexoChatApp> {
     if (active != null) await _saveConversations();
   }
 
-  List<Map<String, String>> _contextMessages(Conversation conversation) {
-    final messages = <Map<String, String>>[];
+  List<Map<String, dynamic>> _contextMessages(Conversation conversation) {
+    final messages = <Map<String, dynamic>>[];
     final instructions = _settings.instructions.trim();
     if (instructions.isNotEmpty) {
       messages.add({'role': 'system', 'content': instructions});
@@ -475,7 +479,9 @@ class _TexoChatAppState extends State<TexoChatApp> {
     final selected = <ChatMessage>[];
     var characters = 0;
     for (final message in conversation.messages.reversed) {
-      if (message.content.trim().isEmpty) continue;
+      if (message.content.trim().isEmpty && message.attachments.isEmpty) {
+        continue;
+      }
       if (selected.length >= 20) break;
       if (selected.isNotEmpty && characters + message.content.length > 24000) {
         break;
@@ -484,7 +490,12 @@ class _TexoChatAppState extends State<TexoChatApp> {
       characters += message.content.length;
     }
     for (final message in selected.reversed) {
-      messages.add({'role': message.role, 'content': message.content});
+      messages.add({
+        'role': message.role,
+        'content': message.isUser && message.attachments.isNotEmpty
+            ? buildUserContent(message.content, message.attachments)
+            : message.content,
+      });
     }
     return messages;
   }
@@ -513,8 +524,19 @@ class _TexoChatAppState extends State<TexoChatApp> {
         return;
       }
     } else {
-      final text = _composer.text.trim();
-      if (text.isEmpty) return;
+      var text = _composer.text.trim();
+      if (text.isEmpty && _pendingAttachments.isEmpty) return;
+      if (text.isEmpty) text = 'Analisis lampiran ini.';
+      final attachments = List<ChatAttachment>.of(_pendingAttachments);
+      if (attachments.any((a) => a.isImage) &&
+          selected != null &&
+          selected.supportsVision == false) {
+        _showMessage(
+          'Model ${selected.name} tidak mendukung gambar. '
+          'Pilih model vision, atau hapus lampiran gambarnya.',
+        );
+        return;
+      }
       conversation ??= Conversation(
         id: DateTime.now().microsecondsSinceEpoch.toString(),
         title: text.length > 42 ? '${text.substring(0, 42)}...' : text,
@@ -526,9 +548,15 @@ class _TexoChatAppState extends State<TexoChatApp> {
         _conversations.insert(0, conversation);
       }
       conversation.messages.add(
-        ChatMessage(role: 'user', content: text, createdAt: DateTime.now()),
+        ChatMessage(
+          role: 'user',
+          content: text,
+          createdAt: DateTime.now(),
+          attachments: attachments,
+        ),
       );
       _composer.clear();
+      _pendingAttachments.clear();
     }
 
     final activeConversation = conversation;
@@ -578,9 +606,21 @@ class _TexoChatAppState extends State<TexoChatApp> {
             _scrollToBottom();
           },
           onError: (Object error) async {
-            final texoError = error is TexoException
+            var texoError = error is TexoException
                 ? error
                 : const TexoException(0, 'Koneksi gagal.');
+            final lastUser = activeConversation.messages
+                .where((m) => m.isUser)
+                .lastOrNull;
+            if (texoError.statusCode == 400 &&
+                (lastUser?.attachments.any((a) => a.isImage) ?? false)) {
+              texoError = TexoException(
+                400,
+                'Model ini mungkin tidak mendukung gambar. '
+                'Pilih model vision, lalu kirim ulang. '
+                '(${texoError.serverMessage})',
+              );
+            }
             if (assistant.content.trim().isEmpty) {
               activeConversation.messages.remove(assistant);
             }
@@ -1063,7 +1103,9 @@ class _TexoChatAppState extends State<TexoChatApp> {
   }
 
   Widget _buildComposer(BuildContext context, ThemeData theme) {
-    final hasText = _composer.text.trim().isNotEmpty;
+    final hasText =
+        _composer.text.trim().isNotEmpty ||
+        (!_imageMode && _pendingAttachments.isNotEmpty);
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 14),
       child: Container(
@@ -1076,6 +1118,24 @@ class _TexoChatAppState extends State<TexoChatApp> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (!_imageMode && _pendingAttachments.isNotEmpty) ...[
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (var i = 0; i < _pendingAttachments.length; i++)
+                      _PendingAttachmentChip(
+                        attachment: _pendingAttachments[i],
+                        onRemove: () =>
+                            setState(() => _pendingAttachments.removeAt(i)),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
             TextField(
               controller: _composer,
               minLines: 1,
@@ -1119,6 +1179,14 @@ class _TexoChatAppState extends State<TexoChatApp> {
                   onPressed: () => _showPlusSheet(context),
                   icon: const Icon(Icons.add, size: 26),
                 ),
+                if (!_imageMode)
+                  IconButton(
+                    tooltip: 'Lampirkan gambar atau file',
+                    onPressed: _streaming
+                        ? null
+                        : () => _showAttachSheet(context),
+                    icon: const Icon(Icons.attach_file, size: 22),
+                  ),
                 Expanded(
                   child: Center(
                     child: TextButton.icon(
@@ -1200,6 +1268,104 @@ class _TexoChatAppState extends State<TexoChatApp> {
     );
   }
 
+  Future<void> _pickAttachments({required bool images}) async {
+    if (_streaming) return;
+    if (_pendingAttachments.length >= maxAttachmentsPerMessage) {
+      _showMessage(
+        'Maksimal $maxAttachmentsPerMessage lampiran per pesan. '
+        'Hapus salah satu dulu.',
+      );
+      return;
+    }
+    try {
+      final result = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: images
+            ? imageExtensions.toList()
+            : [...textExtensions, 'pdf'],
+        allowMultiple: true,
+        withData: true,
+      );
+      if (result == null || !mounted) return;
+      final errors = <String>[];
+      var added = 0;
+      for (final file in result.files) {
+        if (_pendingAttachments.length >= maxAttachmentsPerMessage) {
+          errors.add(
+            'Sebagian file tidak ditambah, batas '
+            '$maxAttachmentsPerMessage lampiran per pesan.',
+          );
+          break;
+        }
+        final bytes = file.bytes;
+        if (bytes == null) {
+          errors.add('File ${file.name} tidak bisa dibaca.');
+          continue;
+        }
+        try {
+          _pendingAttachments.add(processAttachment(file.name, bytes));
+          added++;
+        } on AttachmentException catch (error) {
+          errors.add(error.message);
+        }
+      }
+      if (added > 0) setState(() {});
+      for (final error in errors) {
+        _showMessage(error);
+      }
+    } catch (_) {
+      _showMessage('Pemilih file tidak bisa dibuka di perangkat ini.');
+    }
+  }
+
+  Future<void> _showAttachSheet(BuildContext context) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Lampirkan untuk dianalisis AI',
+                style: Theme.of(sheetContext).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Maksimal $maxAttachmentsPerMessage lampiran per pesan. '
+                'Tidak semua model bisa membaca gambar, pilih model vision '
+                'untuk gambar.',
+                style: Theme.of(sheetContext).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 14),
+              _SheetAction(
+                icon: Icons.photo_library_outlined,
+                title: 'Gambar dari galeri',
+                subtitle: 'JPG, PNG, WebP, maks 8 MB per gambar',
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  _pickAttachments(images: true);
+                },
+              ),
+              _SheetAction(
+                icon: Icons.description_outlined,
+                title: 'File dokumen',
+                subtitle: 'TXT, MD, CSV, JSON, kode, PDF, maks 2 MB',
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  _pickAttachments(images: false);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _showPlusSheet(BuildContext context) async {
     await showModalBottomSheet<void>(
       context: context,
@@ -1220,6 +1386,24 @@ class _TexoChatAppState extends State<TexoChatApp> {
                 onTap: () {
                   Navigator.of(sheetContext).pop();
                   _newConversation();
+                },
+              ),
+              _SheetAction(
+                icon: Icons.photo_library_outlined,
+                title: 'Lampirkan gambar',
+                subtitle: 'Gambar dianalisis model vision, maks 8 MB',
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  _pickAttachments(images: true);
+                },
+              ),
+              _SheetAction(
+                icon: Icons.attach_file,
+                title: 'Lampirkan file',
+                subtitle: 'TXT, MD, CSV, JSON, kode, PDF, maks 2 MB',
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  _pickAttachments(images: false);
                 },
               ),
               _SheetAction(
@@ -1657,6 +1841,73 @@ class _EmptyChat extends StatelessWidget {
   }
 }
 
+class _PendingAttachmentChip extends StatelessWidget {
+  const _PendingAttachmentChip({
+    required this.attachment,
+    required this.onRemove,
+  });
+
+  final ChatAttachment attachment;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(6, 6, 2, 6),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (attachment.isImage && attachment.thumbnailBase64 != null)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.memory(
+                base64Decode(attachment.thumbnailBase64!),
+                width: 40,
+                height: 40,
+                fit: BoxFit.cover,
+              ),
+            )
+          else
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 6),
+              child: Icon(Icons.description_outlined, size: 22),
+            ),
+          const SizedBox(width: 8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 150),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  attachment.name,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurface,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(attachment.sizeLabel, style: theme.textTheme.bodySmall),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Hapus lampiran',
+            visualDensity: VisualDensity.compact,
+            onPressed: onRemove,
+            icon: const Icon(Icons.close, size: 18),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _MessageView extends StatelessWidget {
   const _MessageView({
     required this.message,
@@ -1688,9 +1939,53 @@ class _MessageView extends StatelessWidget {
             color: theme.colorScheme.surfaceContainerHighest,
             borderRadius: BorderRadius.circular(18),
           ),
-          child: SelectableText(
-            message.content,
-            style: theme.textTheme.bodyMedium,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final attachment in message.attachments) ...[
+                if (attachment.isImage &&
+                    (attachment.imageBase64 != null ||
+                        attachment.thumbnailBase64 != null))
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.memory(
+                      base64Decode(
+                        attachment.imageBase64 ?? attachment.thumbnailBase64!,
+                      ),
+                      width: 220,
+                      fit: BoxFit.cover,
+                    ),
+                  )
+                else
+                  Chip(
+                    avatar: Icon(
+                      attachment.isImage
+                          ? Icons.image_outlined
+                          : Icons.description_outlined,
+                      size: 18,
+                    ),
+                    label: Text(
+                      '${attachment.name} · ${attachment.sizeLabel}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                if (attachment.isImage && attachment.imageBase64 == null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      'Pratinjau kecil saja, gambar penuh tidak '
+                      'disimpan di riwayat.',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                const SizedBox(height: 8),
+              ],
+              SelectableText(
+                message.content,
+                style: theme.textTheme.bodyMedium,
+              ),
+            ],
           ),
         ),
       );

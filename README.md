@@ -24,7 +24,7 @@ TexoChat tidak mempunyai backend, saldo internal, atau kunci API bawaan. Aplikas
 | | |
 |---|---|
 | Package | `com.wizardnative.texochat` |
-| Versi | `1.2.0+7` |
+| Versi | `1.3.0+8` |
 | Platform | Android |
 | Bahasa antarmuka | Bahasa Indonesia |
 
@@ -49,6 +49,7 @@ TexoChat tidak mempunyai backend, saldo internal, atau kunci API bawaan. Aplikas
 - Tema Sistem, Terang, dan Gelap dengan warna krem hangat.
 - Pengaturan batas token keluaran dan instruksi khusus opsional.
 - Pesan error yang jelas untuk kunci salah, saldo habis, batas laju, dan gangguan server, lengkap dengan tombol tindak lanjutnya.
+- Lampirkan gambar dan file untuk dianalisis AI lewat tombol lampiran di kolom chat: gambar JPG/PNG/WebP maks 8 MB dikirim sebagai `image_url` data URL ke model vision (tidak semua model mendukung gambar, aplikasi memberi tahu bila model terpilih tidak bisa), file teks/dokumen TXT, MD, CSV, JSON, kode sumber, dan PDF maks 2 MB dibaca isinya di HP lalu dilampirkan sebagai konteks teks. Maksimal 4 lampiran per pesan, teks file panjang dipotong dengan catatan. Riwayat lokal hanya menyimpan metadata, pratinjau kecil gambar, dan teks file terbatas, bukan gambar penuh.
 - Buat gambar dari teks memakai model gambar TexoAI, misalnya Gambar AI Otomatis, Nano Banana 2, GPT Image, dan Grok Imagine, dengan pilihan bentuk Kotak, Lebar, atau Tinggi. Hasil gambar tampil di percakapan dan tersimpan di riwayat lokal.
 - Pemeriksa pembaruan dari GitHub Release. Aplikasi memberi tahu versi kamu, versi terbaru, dan catatan rilis yang ditulis pemilik, lalu menyediakan tombol unduh APK. Pemeriksaan otomatis paling sering 12 jam sekali dan bisa juga dijalankan manual dari Pengaturan.
 
@@ -101,6 +102,7 @@ lib/
   models.dart          Model data percakapan, pesan, dan model AI
   texo_api.dart        Klien API TexoAI, streaming SSE, saldo, dan pemakaian
   store.dart           Penyimpanan lokal dan penyimpanan aman kunci API
+  attachments.dart     Pemrosesan lampiran gambar/file dan payload vision
   speech_service.dart  Dikte suara Android
   update_service.dart  Pemeriksa pembaruan GitHub Release
 test/                  Unit test dan widget test

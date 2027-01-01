@@ -1,3 +1,5 @@
+import 'attachments.dart';
+
 class ChatMessage {
   ChatMessage({
     required this.role,
@@ -6,6 +8,7 @@ class ChatMessage {
     this.model,
     this.imageUrl,
     this.imageBase64,
+    this.attachments = const [],
   });
 
   final String role;
@@ -14,6 +17,7 @@ class ChatMessage {
   final String? model;
   String? imageUrl;
   String? imageBase64;
+  final List<ChatAttachment> attachments;
 
   bool get isUser => role == 'user';
 
@@ -24,6 +28,7 @@ class ChatMessage {
     'model': model,
     'imageUrl': imageUrl,
     'imageBase64': imageBase64,
+    'attachments': attachments.map((a) => a.toJson()).toList(),
   };
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) => ChatMessage(
@@ -35,6 +40,16 @@ class ChatMessage {
     model: json['model']?.toString(),
     imageUrl: json['imageUrl']?.toString(),
     imageBase64: json['imageBase64']?.toString(),
+    attachments: json['attachments'] is List
+        ? (json['attachments'] as List)
+              .whereType<Map>()
+              .map(
+                (item) => ChatAttachment.fromJson(
+                  item.map((k, v) => MapEntry(k.toString(), v)),
+                ),
+              )
+              .toList()
+        : const [],
   );
 }
 
@@ -103,6 +118,7 @@ class TexoModel {
     this.imagePrice,
     this.kind,
     this.supportsText = true,
+    this.supportsVision,
   });
 
   final String id;
@@ -114,6 +130,7 @@ class TexoModel {
   final double? imagePrice;
   final String? kind;
   final bool supportsText;
+  final bool? supportsVision;
 
   bool get isImage => kind == 'image';
 
@@ -148,6 +165,7 @@ class TexoModel {
     imagePrice: other.imagePrice ?? imagePrice,
     kind: other.kind ?? kind,
     supportsText: other.supportsText,
+    supportsVision: other.supportsVision ?? supportsVision,
   );
 }
 

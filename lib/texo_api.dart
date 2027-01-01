@@ -25,7 +25,9 @@ class TexoException implements Exception {
   String get userMessage {
     switch (statusCode) {
       case 400:
-        return 'Permintaan ditolak TexoAI. Periksa model dan isi pesan, lalu coba lagi.';
+        return serverMessage.isNotEmpty
+            ? serverMessage
+            : 'Permintaan ditolak TexoAI. Periksa model dan isi pesan, lalu coba lagi.';
       case 401:
         return 'Kunci API tidak diterima. Periksa atau ganti kunci dari dashboard TexoAI.';
       case 402:
@@ -275,7 +277,7 @@ class TexoApi {
 
   Stream<String> streamChat({
     required String modelId,
-    required List<Map<String, String>> messages,
+    required List<Map<String, dynamic>> messages,
     required int maxTokens,
   }) {
     final client = http.Client();
@@ -424,10 +426,15 @@ List<TexoModel> parsePublicModels(dynamic decoded) {
     }
     final abilities = item['kemampuan'] ?? item['capabilities'];
     var supportsText = true;
+    bool? supportsVision;
     if (abilities is List && abilities.isNotEmpty) {
       supportsText = abilities.any((value) {
         final text = value.toString().toLowerCase();
         return text == 'teks' || text == 'text' || text == 'chat';
+      });
+      supportsVision = abilities.any((value) {
+        final text = value.toString().toLowerCase();
+        return text == 'vision' || text == 'gambar' || text == 'image';
       });
     }
     final kind = (item['jenis'] ?? item['type'])?.toString().toLowerCase();
@@ -449,6 +456,7 @@ List<TexoModel> parsePublicModels(dynamic decoded) {
         imagePrice: imagePrice,
         kind: kind,
         supportsText: supportsText,
+        supportsVision: supportsVision,
       ),
     );
   }

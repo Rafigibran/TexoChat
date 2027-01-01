@@ -75,7 +75,7 @@ class FakeTexoApi extends TexoApi {
   @override
   Stream<String> streamChat({
     required String modelId,
-    required List<Map<String, String>> messages,
+    required List<Map<String, dynamic>> messages,
     required int maxTokens,
   }) async* {
     yield 'Jawaban ';
