@@ -24,7 +24,7 @@ TexoChat tidak mempunyai backend, saldo internal, atau kunci API bawaan. Aplikas
 | | |
 |---|---|
 | Package | `com.wizardnative.texochat` |
-| Versi | `1.3.0+8` |
+| Versi | `1.3.1+9` |
 | Platform | Android |
 | Bahasa antarmuka | Bahasa Indonesia |
 

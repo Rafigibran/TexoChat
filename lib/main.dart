@@ -769,14 +769,22 @@ class _TexoChatAppState extends State<TexoChatApp> {
     });
   }
 
+  bool _scrollQueued = false;
+
   void _scrollToBottom() {
+    // Selama streaming chunk datang berkali-kali per detik. Animasi scroll
+    // yang dimulai ulang tiap chunk membuat daftar melompat dan tampilan
+    // terlihat rusak, apalagi dengan bubble lampiran yang tinggi. Cukup
+    // lompat sekali per frame, dan hanya bila pengguna memang di dekat bawah.
+    if (_scrollQueued) return;
+    _scrollQueued = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollQueued = false;
       if (!_scroll.hasClients) return;
-      _scroll.animateTo(
-        _scroll.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
-      );
+      final position = _scroll.position;
+      final distance = position.maxScrollExtent - position.pixels;
+      if (distance > 240) return;
+      if (distance > 1) _scroll.jumpTo(position.maxScrollExtent);
     });
   }
 
@@ -863,19 +871,24 @@ class _TexoChatAppState extends State<TexoChatApp> {
                         final isLastAssistant =
                             index == active.messages.length - 1 &&
                             message.role == 'assistant';
-                        return _MessageView(
-                          message: message,
-                          isStreaming: _streaming && isLastAssistant,
-                          onCopy: () async {
-                            await Clipboard.setData(
-                              ClipboardData(text: message.content),
-                            );
-                            _showMessage('Jawaban disalin.');
-                          },
-                          onRegenerate: isLastAssistant && !_streaming
-                              ? () => _send(regenerate: true)
-                              : null,
-                          onOpenLink: _openLink,
+                        return RepaintBoundary(
+                          key: ValueKey(
+                            'pesan-$index-${message.createdAt.microsecondsSinceEpoch}',
+                          ),
+                          child: _MessageView(
+                            message: message,
+                            isStreaming: _streaming && isLastAssistant,
+                            onCopy: () async {
+                              await Clipboard.setData(
+                                ClipboardData(text: message.content),
+                              );
+                              _showMessage('Jawaban disalin.');
+                            },
+                            onRegenerate: isLastAssistant && !_streaming
+                                ? () => _send(regenerate: true)
+                                : null,
+                            onOpenLink: _openLink,
+                          ),
                         );
                       },
                     )
@@ -1949,25 +1962,25 @@ class _MessageView extends StatelessWidget {
                         attachment.thumbnailBase64 != null))
                   ClipRRect(
                     borderRadius: BorderRadius.circular(12),
-                    child: Image.memory(
-                      base64Decode(
-                        attachment.imageBase64 ?? attachment.thumbnailBase64!,
-                      ),
-                      width: 220,
-                      fit: BoxFit.cover,
+                    child: _AttachmentImage(
+                      base64:
+                          attachment.imageBase64 ?? attachment.thumbnailBase64!,
                     ),
                   )
                 else
-                  Chip(
-                    avatar: Icon(
-                      attachment.isImage
-                          ? Icons.image_outlined
-                          : Icons.description_outlined,
-                      size: 18,
-                    ),
-                    label: Text(
-                      '${attachment.name} · ${attachment.sizeLabel}',
-                      overflow: TextOverflow.ellipsis,
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 260),
+                    child: Chip(
+                      avatar: Icon(
+                        attachment.isImage
+                            ? Icons.image_outlined
+                            : Icons.description_outlined,
+                        size: 18,
+                      ),
+                      label: Text(
+                        '${attachment.name} · ${attachment.sizeLabel}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
                 if (attachment.isImage && attachment.imageBase64 == null)
@@ -2027,7 +2040,11 @@ class _MessageView extends StatelessWidget {
             ),
             const SizedBox(height: 10),
           ],
-          _MarkdownContent(content: content, onOpenLink: onOpenLink),
+          _MarkdownContent(
+            content: content,
+            onOpenLink: onOpenLink,
+            isStreaming: isStreaming,
+          ),
           if (isStreaming) ...[
             const SizedBox(height: 10),
             Row(
@@ -2082,15 +2099,56 @@ class _MessageView extends StatelessWidget {
   }
 }
 
+class _AttachmentImage extends StatefulWidget {
+  const _AttachmentImage({required this.base64});
+
+  final String base64;
+
+  @override
+  State<_AttachmentImage> createState() => _AttachmentImageState();
+}
+
+class _AttachmentImageState extends State<_AttachmentImage> {
+  late final bytes = base64Decode(widget.base64);
+
+  @override
+  Widget build(BuildContext context) {
+    // Kotak tetap 220x165: tinggi bubble tidak berubah saat gambar selesai
+    // di-decode atau saat daftar dibangun ulang tiap chunk streaming.
+    return SizedBox(
+      width: 220,
+      height: 165,
+      child: Image.memory(
+        bytes,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        cacheWidth: 660,
+      ),
+    );
+  }
+}
+
 class _MarkdownContent extends StatelessWidget {
-  const _MarkdownContent({required this.content, required this.onOpenLink});
+  const _MarkdownContent({
+    required this.content,
+    required this.onOpenLink,
+    this.isStreaming = false,
+  });
 
   final String content;
   final Future<void> Function(String url) onOpenLink;
+  final bool isStreaming;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    if (isStreaming) {
+      // Markdown parsial (tabel, kode, link belum tertutup) yang dirender
+      // ulang tiap chunk membuat layout melompat dan bisa overflow.
+      // Selama streaming tampilkan teks polos yang stabil, format markdown
+      // diterapkan sekali saat jawaban selesai.
+      return SelectableText(content, style: theme.textTheme.bodyMedium);
+    }
     final segments = _splitCodeSegments(content);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

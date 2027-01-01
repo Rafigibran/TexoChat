@@ -25,7 +25,9 @@ class FakeKeyStore implements KeyStore {
 }
 
 class FakeTexoApi extends TexoApi {
-  FakeTexoApi() : super('texo-test');
+  FakeTexoApi({this.chunks}) : super('texo-test');
+
+  final List<String>? chunks;
 
   @override
   Future<BalanceInfo?> fetchBalance() async =>
@@ -78,6 +80,13 @@ class FakeTexoApi extends TexoApi {
     required List<Map<String, dynamic>> messages,
     required int maxTokens,
   }) async* {
+    if (chunks != null) {
+      for (final chunk in chunks!) {
+        yield chunk;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      return;
+    }
     yield 'Jawaban ';
     yield 'uji.';
   }
@@ -86,9 +95,43 @@ class FakeTexoApi extends TexoApi {
 Future<LocalStore> fakeStore({
   bool withConversation = false,
   bool longConversation = false,
+  bool withAttachments = false,
 }) async {
   final values = <String, Object>{};
-  if (longConversation) {
+  if (withAttachments) {
+    values['texochat_conversations_v1'] = jsonEncode([
+      {
+        'id': 'uji-lampiran',
+        'title': 'Analisis lampiran',
+        'modelId': 'deepseek-v4-flash',
+        'updatedAt': DateTime.now().toIso8601String(),
+        'messages': [
+          {
+            'role': 'user',
+            'content': 'Analisis gambar dan file ini.',
+            'createdAt': DateTime.now().toIso8601String(),
+            'attachments': [
+              {
+                'name': 'foto-produk-yang-namanya-sangat-panjang-sekali.jpg',
+                'mimeType': 'image/jpeg',
+                'sizeBytes': 204800,
+                'isImage': true,
+                'thumbnailBase64':
+                    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAAAAgAB4iG8MwAAAABJRU5ErkJggg==',
+              },
+              {
+                'name': 'laporan-penjualan-bulanan-dengan-nama-panjang.csv',
+                'mimeType': 'text/csv',
+                'sizeBytes': 4096,
+                'isImage': false,
+                'textContent': 'bulan,total\njanuari,100',
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+  } else if (longConversation) {
     values['texochat_conversations_v1'] = jsonEncode([
       {
         'id': 'uji-panjang',
@@ -301,4 +344,42 @@ void main() {
     );
     expect(find.byType(Image), findsOneWidget);
   });
+
+  testWidgets(
+    'streaming balasan dengan lampiran gambar dan file tidak overflow',
+    (tester) async {
+      await tester.pumpWidget(
+        TexoChatApp(
+          keyStore: FakeKeyStore('texo-test'),
+          localStore: await fakeStore(withAttachments: true),
+          apiFactory: (_) => FakeTexoApi(
+            chunks: const [
+              'Hasil analisis:\n\n| Kolom | Nilai |\n|---|---|\n| Total | 100',
+              ' |\n\n```dart\nfinal total = 100;',
+              '\n```\n\nLihat [tautan](https://example.com) dan **tebal**.',
+            ],
+          ),
+          updateChecker: () async => null,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Analisis gambar dan file ini.'), findsOneWidget);
+      expect(find.byType(Image), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.enterText(find.byType(TextField).last, 'Lanjutkan');
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.arrow_upward));
+      // Pump bertahap selama chunk streaming masuk, termasuk markdown
+      // parsial, dan pastikan tidak ada overflow/exception.
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        expect(tester.takeException(), isNull);
+      }
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('Hasil analisis'), findsOneWidget);
+      expect(find.textContaining('tautan'), findsOneWidget);
+    },
+  );
 }
