@@ -24,7 +24,7 @@ TexoChat tidak mempunyai backend, saldo internal, atau kunci API bawaan. Aplikas
 | | |
 |---|---|
 | Package | `com.wizardnative.texochat` |
-| Versi | `1.4.0+10` |
+| Versi | `1.4.1+11` |
 | Platform | Android |
 | Bahasa antarmuka | Bahasa Indonesia |
 
@@ -50,7 +50,7 @@ TexoChat tidak mempunyai backend, saldo internal, atau kunci API bawaan. Aplikas
 - Pengaturan batas token keluaran dan instruksi khusus opsional.
 - Pesan error yang jelas untuk kunci salah, saldo habis, batas laju, dan gangguan server, lengkap dengan tombol tindak lanjutnya.
 - Lampirkan gambar dan file untuk dianalisis AI lewat tombol lampiran di kolom chat: gambar JPG/PNG/WebP maks 8 MB dikirim sebagai `image_url` data URL ke model vision (tidak semua model mendukung gambar, aplikasi memberi tahu bila model terpilih tidak bisa), file teks/dokumen TXT, MD, CSV, JSON, kode sumber, PDF, dan DOCX maks 2 MB dibaca isinya di HP lalu dilampirkan sebagai konteks teks. Teks DOCX diekstrak lokal dari XML di dalam file, termasuk paragraf, tabel, header, footer, dan catatan kaki. DOCX kosong, rusak, atau terenkripsi kata sandi ditolak dengan pesan yang jelas. Maksimal 4 lampiran per pesan, teks file panjang dipotong dengan catatan. Riwayat lokal hanya menyimpan metadata, pratinjau kecil gambar, dan teks file terbatas, bukan gambar penuh.
-- Buat gambar dari teks memakai model gambar TexoAI, misalnya Gambar AI Otomatis, Nano Banana 2, GPT Image, dan Grok Imagine, dengan pilihan bentuk Kotak, Lebar, atau Tinggi. Hasil gambar tampil di percakapan dan tersimpan di riwayat lokal. Tombol unduh di bawah jawaban AI menyimpan gambar hasil AI sebagai file gambar penuh, jawaban teks sebagai file .md, dan blok kode sebagai file sesuai bahasanya, lewat dialog simpan sistem Android sehingga pengguna memilih folder tujuannya, misalnya Download, tanpa izin penyimpanan luas.
+- Buat gambar dari teks memakai model gambar TexoAI, misalnya Gambar AI Otomatis, Nano Banana 2, GPT Image, dan Grok Imagine, dengan pilihan bentuk Kotak, Lebar, atau Tinggi. Hasil gambar tampil di percakapan dan tersimpan di riwayat lokal. Tombol unduh di bawah jawaban AI menyimpan gambar hasil AI sebagai file gambar penuh, termasuk gambar yang tertanam di teks jawaban model chat sebagai markdown, tag img, atau data URL, dan setiap klik unduh berujung dialog simpan atau pesan yang jelas. Ketuk foto hasil AI membuka pratinjau layar penuh yang bisa di-zoom dan digeser, lengkap dengan tombol unduh, jawaban teks sebagai file .md, dan blok kode sebagai file sesuai bahasanya, lewat dialog simpan sistem Android sehingga pengguna memilih folder tujuannya, misalnya Download, tanpa izin penyimpanan luas.
 - Pemeriksa pembaruan dari GitHub Release. Aplikasi memberi tahu versi kamu, versi terbaru, dan catatan rilis yang ditulis pemilik, lalu menyediakan tombol unduh APK. Pemeriksaan otomatis paling sering 12 jam sekali dan bisa juga dijalankan manual dari Pengaturan.
 
 ## Screenshot
@@ -103,7 +103,8 @@ lib/
   texo_api.dart        Klien API TexoAI, streaming SSE, saldo, dan pemakaian
   store.dart           Penyimpanan lokal dan penyimpanan aman kunci API
   attachments.dart     Pemrosesan lampiran gambar/file, PDF, DOCX, dan payload vision
-  downloads.dart       File unduhan hasil AI: gambar, jawaban .md, blok kode
+  downloads.dart       File unduhan hasil AI: gambar tertanam, jawaban .md, blok kode
+  image_preview.dart   Pratinjau foto layar penuh, zoom, geser, unduh
   speech_service.dart  Dikte suara Android
   update_service.dart  Pemeriksa pembaruan GitHub Release
 test/                  Unit test dan widget test

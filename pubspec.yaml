@@ -1,7 +1,7 @@
 name: texochat
 description: "TexoChat, aplikasi chatbot BYOK memakai model dan saldo TexoAI milik pengguna."
 publish_to: 'none'
-version: 1.4.0+10
+version: 1.4.1+11
 
 environment:
   sdk: ^3.10.7

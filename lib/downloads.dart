@@ -154,3 +154,71 @@ List<AiDownloadFile> codeDownloadFiles(String content, {DateTime? now}) {
       ),
   ];
 }
+
+/// Gambar yang tertanam di dalam teks jawaban AI, misalnya model chat
+/// mengembalikan gambar sebagai markdown atau data URL, bukan lewat
+/// fitur Buat gambar. Bentuk ini wajib dikenali tombol unduh dan
+/// pratinjau, kalau tidak klik unduh terasa tidak terjadi apa-apa.
+class ContentImage {
+  const ContentImage({this.url, this.base64});
+
+  final String? url;
+  final String? base64;
+
+  bool get isDataUrl => url != null && url!.startsWith('data:');
+}
+
+ContentImage? _contentImageFromSource(String raw) {
+  var source = raw.trim();
+  if (source.startsWith('<') && source.endsWith('>')) {
+    source = source.substring(1, source.length - 1).trim();
+  }
+  if (source.isEmpty) return null;
+  if (source.startsWith('data:image/')) {
+    final comma = source.indexOf(',');
+    if (comma < 0) return null;
+    final data = source.substring(comma + 1).replaceAll(RegExp(r'\s+'), '');
+    if (data.isEmpty) return null;
+    return ContentImage(base64: data);
+  }
+  if (source.startsWith('http://') || source.startsWith('https://')) {
+    return ContentImage(url: source);
+  }
+  return null;
+}
+
+/// Semua gambar di jawaban AI: markdown, tag img HTML, dan data URL.
+List<ContentImage> extractContentImages(String content) {
+  final images = <ContentImage>[];
+  final seen = <String>{};
+  void add(String source) {
+    final image = _contentImageFromSource(source);
+    if (image == null) return;
+    final key = image.url ?? image.base64!;
+    if (seen.add(key)) images.add(image);
+  }
+
+  final markdown = RegExp(r'!\[[^\]]*\]\(\s*([^)\s]+)(?:\s+"[^"]*")?\s*\)');
+  for (final match in markdown.allMatches(content)) {
+    add(match.group(1) ?? '');
+  }
+  final html = RegExp(
+    r'''<img[^>]+src\s*=\s*["']([^"']+)["']''',
+    caseSensitive: false,
+  );
+  for (final match in html.allMatches(content)) {
+    add(match.group(1) ?? '');
+  }
+  return images;
+}
+
+/// Teks jawaban tanpa gambar tertanam, untuk tahu jawaban ini isinya
+/// hanya gambar atau ada teksnya juga.
+String contentWithoutImages(String content) {
+  var text = content.replaceAll(
+    RegExp(r'!\[[^\]]*\]\(\s*[^)\s]+(?:\s+"[^"]*")?\s*\)'),
+    '',
+  );
+  text = text.replaceAll(RegExp(r'<img[^>]*>', caseSensitive: false), '');
+  return text.trim();
+}

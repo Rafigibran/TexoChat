@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'attachments.dart';
 import 'downloads.dart';
+import 'image_preview.dart';
 import 'models.dart';
 import 'speech_service.dart';
 import 'store.dart';
@@ -891,6 +892,7 @@ class _TexoChatAppState extends State<TexoChatApp> {
                                 : null,
                             onOpenLink: _openLink,
                             onDownload: () => _downloadMessage(message),
+                            onPreviewImage: (image) => _previewImage(image),
                           ),
                         );
                       },
@@ -1285,112 +1287,175 @@ class _TexoChatAppState extends State<TexoChatApp> {
   }
 
   /// Unduh hasil AI: gambar disimpan sebagai file gambar, jawaban teks
-  /// sebagai .md, blok kode sebagai file sesuai bahasanya. Penyimpanan
-  /// lewat dialog simpan sistem Android (SAF), pengguna memilih folder
-  /// misalnya Download, jadi tidak perlu izin penyimpanan luas dan
-  /// scoped storage tetap dihormati di Android modern dan Xiaomi.
+  /// sebagai .md, blok kode sebagai file sesuai bahasanya. Gambar dicari
+  /// dari fitur Buat gambar dan dari gambar tertanam di teks jawaban
+  /// (markdown, tag img, data URL), karena model chat bisa mengembalikan
+  /// gambar dengan cara itu. Setiap klik wajib berujung dialog simpan
+  /// atau pesan yang jelas, tidak boleh diam.
   Future<void> _downloadMessage(ChatMessage message) async {
-    final options = <AiDownloadFile>[];
-    final hasImage = message.imageUrl != null || message.imageBase64 != null;
-    if (message.content.trim().isNotEmpty) {
-      options.add(answerDownloadFile(message.content));
-      options.addAll(codeDownloadFiles(message.content));
-    }
-    if (!hasImage && options.length == 1) {
-      await _saveDownloadFile(options.single);
-      return;
-    }
-    if (!mounted) return;
-    final choice = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Unduh hasil AI',
-                style: Theme.of(sheetContext).textTheme.titleLarge,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Kamu memilih folder tujuannya, misalnya Download. '
-                'Tidak perlu izin penyimpanan.',
-                style: Theme.of(sheetContext).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 14),
-              if (hasImage)
-                _SheetAction(
-                  icon: Icons.image_outlined,
-                  title: 'Simpan gambar hasil AI',
-                  subtitle: 'File gambar penuh, bukan pratinjau',
-                  onTap: () => Navigator.of(sheetContext).pop('gambar'),
+    try {
+      final images = <ContentImage>[
+        if (message.imageUrl != null || message.imageBase64 != null)
+          ContentImage(url: message.imageUrl, base64: message.imageBase64),
+        ...extractContentImages(message.content),
+      ];
+      final textOnly = contentWithoutImages(message.content);
+      final options = <AiDownloadFile>[];
+      if (textOnly.isNotEmpty) {
+        options.add(answerDownloadFile(message.content));
+        options.addAll(codeDownloadFiles(message.content));
+      }
+      if (images.isEmpty && options.isEmpty) {
+        _showMessage('Tidak ada yang bisa diunduh dari jawaban ini.');
+        return;
+      }
+      if (images.length == 1 && options.isEmpty) {
+        _showMessage(await _downloadImage(images.single));
+        return;
+      }
+      if (images.isEmpty && options.length == 1) {
+        _showMessage(await _saveDownloadFile(options.single));
+        return;
+      }
+      if (!mounted) return;
+      final choice = await showModalBottomSheet<String>(
+        context: context,
+        showDragHandle: true,
+        builder: (sheetContext) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Unduh hasil AI',
+                  style: Theme.of(sheetContext).textTheme.titleLarge,
                 ),
-              for (var i = 0; i < options.length; i++)
-                _SheetAction(
-                  icon: Icons.description_outlined,
-                  title: options[i].label,
-                  subtitle: options[i].fileName,
-                  onTap: () => Navigator.of(sheetContext).pop('file:$i'),
+                const SizedBox(height: 6),
+                Text(
+                  'Kamu memilih folder tujuannya, misalnya Download. '
+                  'Tidak perlu izin penyimpanan.',
+                  style: Theme.of(sheetContext).textTheme.bodySmall,
                 ),
-            ],
+                const SizedBox(height: 14),
+                for (var i = 0; i < images.length; i++)
+                  _SheetAction(
+                    icon: Icons.image_outlined,
+                    title: images.length == 1
+                        ? 'Simpan gambar hasil AI'
+                        : 'Simpan gambar hasil AI ${i + 1}',
+                    subtitle: 'File gambar penuh, bukan pratinjau',
+                    onTap: () => Navigator.of(sheetContext).pop('gambar:$i'),
+                  ),
+                for (var i = 0; i < options.length; i++)
+                  _SheetAction(
+                    icon: Icons.description_outlined,
+                    title: options[i].label,
+                    subtitle: options[i].fileName,
+                    onTap: () => Navigator.of(sheetContext).pop('file:$i'),
+                  ),
+              ],
+            ),
           ),
+        ),
+      );
+      if (choice == null || !mounted) return;
+      if (choice.startsWith('gambar:')) {
+        final index = int.tryParse(choice.substring('gambar:'.length));
+        if (index != null && index >= 0 && index < images.length) {
+          _showMessage(await _downloadImage(images[index]));
+        }
+        return;
+      }
+      final index = int.tryParse(choice.substring('file:'.length));
+      if (index != null && index >= 0 && index < options.length) {
+        _showMessage(await _saveDownloadFile(options[index]));
+      }
+    } catch (_) {
+      _showMessage('Unduhan gagal disiapkan. Coba lagi nanti.');
+    }
+  }
+
+  /// Ketuk foto hasil AI membuka pratinjau layar penuh yang bisa
+  /// di-zoom dan digeser, lengkap dengan tombol unduh.
+  void _previewImage(ContentImage image) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => ImagePreviewPage(
+          imageUrl: image.url,
+          imageBase64: image.base64,
+          onDownload: () => _downloadImage(image),
         ),
       ),
     );
-    if (choice == null || !mounted) return;
-    if (choice == 'gambar') {
-      final bytes = await _messageImageBytes(message);
-      if (bytes == null) {
-        _showMessage('Gambar tidak bisa diunduh. Coba lagi nanti.');
-        return;
-      }
-      await _saveDownloadFile(imageDownloadFile(bytes));
-      return;
-    }
-    final index = int.tryParse(choice.substring('file:'.length));
-    if (index != null && index >= 0 && index < options.length) {
-      await _saveDownloadFile(options[index]);
-    }
   }
 
-  Future<Uint8List?> _messageImageBytes(ChatMessage message) async {
+  Future<String> _downloadImage(ContentImage image) async {
+    _showMessage('Menyiapkan gambar untuk diunduh...');
+    final result = await _imageBytes(image);
+    if (result.bytes == null) return result.error!;
+    return _saveDownloadFile(imageDownloadFile(result.bytes!));
+  }
+
+  Future<({Uint8List? bytes, String? error})> _imageBytes(
+    ContentImage image,
+  ) async {
     try {
-      if (message.imageBase64 != null) {
-        return base64Decode(message.imageBase64!);
+      final rawBase64 =
+          image.base64 ??
+          (image.isDataUrl
+              ? image.url!.substring(image.url!.indexOf(',') + 1)
+              : null);
+      if (rawBase64 != null) {
+        final cleaned = rawBase64.replaceAll(RegExp(r'\s+'), '');
+        final bytes = base64Decode(cleaned);
+        if (bytes.isEmpty) {
+          return (bytes: null, error: 'Gambar hasil AI kosong.');
+        }
+        return (bytes: bytes, error: null);
       }
-      if (message.imageUrl != null) {
+      if (image.url != null) {
         final response = await http
-            .get(Uri.parse(message.imageUrl!))
+            .get(Uri.parse(image.url!))
             .timeout(const Duration(seconds: 30));
         if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
-          return response.bodyBytes;
+          return (bytes: response.bodyBytes, error: null);
         }
+        return (
+          bytes: null,
+          error:
+              'Gambar tidak bisa diambil dari server '
+              '(status ${response.statusCode}). Coba lagi nanti.',
+        );
       }
     } catch (_) {
-      return null;
+      return (
+        bytes: null,
+        error: 'Gambar tidak bisa diunduh. Periksa koneksi lalu coba lagi.',
+      );
     }
-    return null;
+    return (bytes: null, error: 'Gambar hasil AI tidak ditemukan.');
   }
 
-  Future<void> _saveDownloadFile(AiDownloadFile file) async {
+  Future<String> _saveDownloadFile(AiDownloadFile file) async {
     try {
+      final extension = file.fileName.contains('.')
+          ? file.fileName.split('.').last
+          : null;
       final savedPath = await FilePicker.saveFile(
         dialogTitle: file.label,
         fileName: file.fileName,
+        type: extension == null ? FileType.any : FileType.custom,
+        allowedExtensions: extension == null ? null : [extension],
         bytes: file.bytes,
       );
-      if (!mounted) return;
-      if (savedPath == null) {
-        _showMessage('Penyimpanan dibatalkan.');
-      } else {
-        _showMessage('Tersimpan sebagai ${file.fileName}.');
-      }
+      if (savedPath == null) return 'Penyimpanan dibatalkan.';
+      return 'Tersimpan sebagai ${file.fileName}.';
+    } on PlatformException catch (error) {
+      return 'File tidak bisa disimpan: ${error.message ?? error.code}.';
     } catch (_) {
-      _showMessage('File tidak bisa disimpan di perangkat ini.');
+      return 'File tidak bisa disimpan di perangkat ini.';
     }
   }
 
@@ -2042,6 +2107,7 @@ class _MessageView extends StatelessWidget {
     required this.onRegenerate,
     required this.onOpenLink,
     required this.onDownload,
+    required this.onPreviewImage,
   });
 
   final ChatMessage message;
@@ -2050,6 +2116,7 @@ class _MessageView extends StatelessWidget {
   final VoidCallback? onRegenerate;
   final Future<void> Function(String url) onOpenLink;
   final VoidCallback onDownload;
+  final void Function(ContentImage image) onPreviewImage;
 
   @override
   Widget build(BuildContext context) {
@@ -2127,37 +2194,48 @@ class _MessageView extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (message.imageUrl != null || message.imageBase64 != null) ...[
-            ClipRRect(
-              borderRadius: BorderRadius.circular(18),
-              child: message.imageUrl != null
-                  ? Image.network(
-                      message.imageUrl!,
-                      fit: BoxFit.cover,
-                      loadingBuilder: (context, child, progress) =>
-                          progress == null
-                          ? child
-                          : const SizedBox(
-                              height: 220,
-                              child: Center(child: CircularProgressIndicator()),
+            GestureDetector(
+              onTap: () => onPreviewImage(
+                ContentImage(
+                  url: message.imageUrl,
+                  base64: message.imageBase64,
+                ),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: message.imageUrl != null
+                    ? Image.network(
+                        message.imageUrl!,
+                        fit: BoxFit.cover,
+                        loadingBuilder: (context, child, progress) =>
+                            progress == null
+                            ? child
+                            : const SizedBox(
+                                height: 220,
+                                child: Center(
+                                  child: CircularProgressIndicator(),
+                                ),
+                              ),
+                        errorBuilder: (context, error, stackTrace) =>
+                            const SizedBox(
+                              height: 160,
+                              child: Center(
+                                child: Text('Gambar tidak bisa dimuat.'),
+                              ),
                             ),
-                      errorBuilder: (context, error, stackTrace) =>
-                          const SizedBox(
-                            height: 160,
-                            child: Center(
-                              child: Text('Gambar tidak bisa dimuat.'),
-                            ),
-                          ),
-                    )
-                  : Image.memory(
-                      base64Decode(message.imageBase64!),
-                      fit: BoxFit.cover,
-                    ),
+                      )
+                    : Image.memory(
+                        base64Decode(message.imageBase64!),
+                        fit: BoxFit.cover,
+                      ),
+              ),
             ),
             const SizedBox(height: 10),
           ],
           _MarkdownContent(
             content: content,
             onOpenLink: onOpenLink,
+            onPreviewImage: onPreviewImage,
             isStreaming: isStreaming,
           ),
           if (isStreaming) ...[
@@ -2253,11 +2331,13 @@ class _MarkdownContent extends StatelessWidget {
   const _MarkdownContent({
     required this.content,
     required this.onOpenLink,
+    this.onPreviewImage,
     this.isStreaming = false,
   });
 
   final String content;
   final Future<void> Function(String url) onOpenLink;
+  final void Function(ContentImage image)? onPreviewImage;
   final bool isStreaming;
 
   @override
@@ -2284,6 +2364,37 @@ class _MarkdownContent extends StatelessWidget {
               extensionSet: md.ExtensionSet.gitHubFlavored,
               onTapLink: (text, href, title) {
                 if (href != null && href.isNotEmpty) onOpenLink(href);
+              },
+              sizedImageBuilder: (config) {
+                final uri = config.uri;
+                final source = uri.toString();
+                final images = extractContentImages('![]($source)');
+                final image = images.isEmpty ? null : images.first;
+                final Widget picture = image?.base64 != null
+                    ? Image.memory(
+                        base64Decode(image!.base64!),
+                        fit: BoxFit.cover,
+                      )
+                    : Image.network(
+                        source,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) =>
+                            const SizedBox(
+                              height: 160,
+                              child: Center(
+                                child: Text('Gambar tidak bisa dimuat.'),
+                              ),
+                            ),
+                      );
+                return GestureDetector(
+                  onTap: image == null || onPreviewImage == null
+                      ? null
+                      : () => onPreviewImage!(image),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(18),
+                    child: picture,
+                  ),
+                );
               },
               styleSheet: MarkdownStyleSheet(
                 p: theme.textTheme.bodyMedium,
