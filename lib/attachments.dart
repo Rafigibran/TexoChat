@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart' as arc;
 import 'package:image/image.dart' as img;
 
 /// Lampiran gambar atau file teks yang dikirim pengguna untuk dianalisis AI.
@@ -134,6 +135,8 @@ String mimeForExtension(String ext) => switch (ext) {
   'gif' => 'image/gif',
   'bmp' => 'image/bmp',
   'pdf' => 'application/pdf',
+  'docx' =>
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'json' => 'application/json',
   'csv' => 'text/csv',
   'md' || 'markdown' => 'text/markdown',
@@ -146,10 +149,11 @@ ChatAttachment processAttachment(String name, Uint8List bytes) {
   final ext = extensionOf(name);
   if (imageExtensions.contains(ext)) return _processImage(name, ext, bytes);
   if (ext == 'pdf') return _processPdf(name, bytes);
+  if (ext == 'docx') return _processDocx(name, bytes);
   if (textExtensions.contains(ext)) return _processText(name, ext, bytes);
   throw AttachmentException(
     'Format .$ext belum didukung. Kirim gambar (JPG, PNG, WebP) '
-    'atau file teks/dokumen (TXT, MD, CSV, JSON, kode, PDF).',
+    'atau file teks/dokumen (TXT, MD, CSV, JSON, kode, PDF, DOCX).',
   );
 }
 
@@ -238,6 +242,134 @@ ChatAttachment _processPdf(String name, Uint8List bytes) {
     textContent: truncated ? text.substring(0, maxAttachmentTextChars) : text,
     textTruncated: truncated,
   );
+}
+
+ChatAttachment _processDocx(String name, Uint8List bytes) {
+  if (bytes.length > maxFileBytes) {
+    throw AttachmentException(
+      'File $name terlalu besar (${formatBytes(bytes.length)}). '
+      'Batasnya ${formatBytes(maxFileBytes)} per file.',
+    );
+  }
+  final String text;
+  try {
+    text = extractDocxText(bytes);
+  } on AttachmentException {
+    rethrow;
+  } catch (_) {
+    throw AttachmentException(
+      'File DOCX $name tidak bisa dibaca. Mungkin rusak, '
+      'terenkripsi kata sandi, atau bukan DOCX asli.',
+    );
+  }
+  if (text.trim().isEmpty) {
+    throw AttachmentException(
+      'Tidak ada teks yang bisa dibaca di DOCX $name. '
+      'Dokumennya mungkin kosong atau isinya hanya gambar.',
+    );
+  }
+  final truncated = text.length > maxAttachmentTextChars;
+  return ChatAttachment(
+    name: name,
+    mimeType: mimeForExtension('docx'),
+    sizeBytes: bytes.length,
+    isImage: false,
+    textContent: truncated ? text.substring(0, maxAttachmentTextChars) : text,
+    textTruncated: truncated,
+  );
+}
+
+/// Batas ukuran XML hasil unzip, jaga-jaga zip bomb dari file jahat.
+const maxDocxXmlBytes = 16 * 1024 * 1024;
+
+/// Ekstraksi teks DOCX lokal di HP: DOCX adalah zip berisi XML,
+/// teks utama ada di word/document.xml, ditambah header, footer,
+/// dan catatan kaki bila ada. Paragraf jadi baris baru, sel tabel
+/// dipisah tab. DOCX terenkripsi bukan zip biasa, jadi gagal di sini
+/// dan dilaporkan jujur ke pengguna.
+String extractDocxText(Uint8List bytes) {
+  final archive = arc.ZipDecoder().decodeBytes(bytes);
+  if (archive.files.length > 512) {
+    throw const AttachmentException('Isi DOCX terlalu banyak, ditolak.');
+  }
+  final parts = <String>[];
+  final names = archive.files.map((f) => f.name).toSet();
+  if (!names.contains('word/document.xml')) {
+    throw const AttachmentException(
+      'File ini bukan DOCX yang valid, isi dokumennya tidak ditemukan.',
+    );
+  }
+  final ordered =
+      archive.files
+          .where(
+            (f) =>
+                f.isFile &&
+                (f.name == 'word/document.xml' ||
+                    RegExp(r'word/(header|footer)\d*\.xml$').hasMatch(f.name) ||
+                    f.name == 'word/footnotes.xml' ||
+                    f.name == 'word/endnotes.xml'),
+          )
+          .toList()
+        ..sort((a, b) {
+          int rank(String name) => name == 'word/document.xml' ? 0 : 1;
+          final byRank = rank(a.name).compareTo(rank(b.name));
+          return byRank != 0 ? byRank : a.name.compareTo(b.name);
+        });
+  for (final file in ordered) {
+    if (file.size > maxDocxXmlBytes) {
+      throw const AttachmentException(
+        'Isi DOCX terlalu besar setelah dibuka, ditolak.',
+      );
+    }
+    final xml = utf8.decode(file.content as List<int>, allowMalformed: true);
+    final text = _docxXmlText(xml);
+    if (text.trim().isNotEmpty) parts.add(text.trim());
+  }
+  return parts.join('\n\n');
+}
+
+String _docxXmlText(String xml) {
+  var text = xml;
+  // Tab dan jeda baris di dalam paragraf.
+  text = text.replaceAll(RegExp(r'<w:tab\s*/>'), '\t');
+  text = text.replaceAll(RegExp(r'<w:br\s*/>'), '\n');
+  text = text.replaceAll(RegExp(r'<w:cr\s*/>'), '\n');
+  // Akhir sel tabel jadi tab, akhir baris tabel dan paragraf jadi baris baru.
+  text = text.replaceAll('</w:tc>', '\t');
+  text = text.replaceAll('</w:tr>', '\n');
+  text = text.replaceAll('</w:p>', '\n');
+  // Ambil hanya isi w:t, buang semua tag lain.
+  final buffer = StringBuffer();
+  final tokenPattern = RegExp(r'<w:t(?:\s[^>]*)?>([\s\S]*?)</w:t>|(\t|\n)');
+  for (final match in tokenPattern.allMatches(text)) {
+    final inner = match.group(1);
+    if (inner != null) {
+      buffer.write(_decodeXmlEntities(inner));
+    } else {
+      buffer.write(match.group(2));
+    }
+  }
+  return buffer
+      .toString()
+      .replaceAll(RegExp(r'[ \t]+\n'), '\n')
+      .replaceAll(RegExp(r'\n{3,}'), '\n\n');
+}
+
+String _decodeXmlEntities(String value) {
+  return value
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&apos;', "'")
+      .replaceAllMapped(RegExp(r'&#x([0-9A-Fa-f]+);'), (match) {
+        final code = int.tryParse(match.group(1)!, radix: 16);
+        return code == null ? match.group(0)! : String.fromCharCode(code);
+      })
+      .replaceAllMapped(RegExp(r'&#(\d+);'), (match) {
+        final code = int.tryParse(match.group(1)!);
+        return code == null ? match.group(0)! : String.fromCharCode(code);
+      })
+      .replaceAll('&amp;', '&');
 }
 
 /// Ekstraksi teks PDF sederhana dan lokal: membaca stream konten

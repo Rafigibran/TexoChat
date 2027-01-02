@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-const texoChatVersion = '1.3.1';
+const texoChatVersion = '1.4.0';
 const texoChatReleaseApiUrl =
     'https://api.github.com/repos/Rafigibran/TexoChat/releases/latest';
 const texoChatReleasesUrl = 'https://github.com/Rafigibran/TexoChat/releases';

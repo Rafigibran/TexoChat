@@ -6,9 +6,11 @@ import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:markdown/markdown.dart' as md;
+import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
 import 'attachments.dart';
+import 'downloads.dart';
 import 'models.dart';
 import 'speech_service.dart';
 import 'store.dart';
@@ -888,6 +890,7 @@ class _TexoChatAppState extends State<TexoChatApp> {
                                 ? () => _send(regenerate: true)
                                 : null,
                             onOpenLink: _openLink,
+                            onDownload: () => _downloadMessage(message),
                           ),
                         );
                       },
@@ -1281,6 +1284,116 @@ class _TexoChatAppState extends State<TexoChatApp> {
     );
   }
 
+  /// Unduh hasil AI: gambar disimpan sebagai file gambar, jawaban teks
+  /// sebagai .md, blok kode sebagai file sesuai bahasanya. Penyimpanan
+  /// lewat dialog simpan sistem Android (SAF), pengguna memilih folder
+  /// misalnya Download, jadi tidak perlu izin penyimpanan luas dan
+  /// scoped storage tetap dihormati di Android modern dan Xiaomi.
+  Future<void> _downloadMessage(ChatMessage message) async {
+    final options = <AiDownloadFile>[];
+    final hasImage = message.imageUrl != null || message.imageBase64 != null;
+    if (message.content.trim().isNotEmpty) {
+      options.add(answerDownloadFile(message.content));
+      options.addAll(codeDownloadFiles(message.content));
+    }
+    if (!hasImage && options.length == 1) {
+      await _saveDownloadFile(options.single);
+      return;
+    }
+    if (!mounted) return;
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Unduh hasil AI',
+                style: Theme.of(sheetContext).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Kamu memilih folder tujuannya, misalnya Download. '
+                'Tidak perlu izin penyimpanan.',
+                style: Theme.of(sheetContext).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 14),
+              if (hasImage)
+                _SheetAction(
+                  icon: Icons.image_outlined,
+                  title: 'Simpan gambar hasil AI',
+                  subtitle: 'File gambar penuh, bukan pratinjau',
+                  onTap: () => Navigator.of(sheetContext).pop('gambar'),
+                ),
+              for (var i = 0; i < options.length; i++)
+                _SheetAction(
+                  icon: Icons.description_outlined,
+                  title: options[i].label,
+                  subtitle: options[i].fileName,
+                  onTap: () => Navigator.of(sheetContext).pop('file:$i'),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    if (choice == 'gambar') {
+      final bytes = await _messageImageBytes(message);
+      if (bytes == null) {
+        _showMessage('Gambar tidak bisa diunduh. Coba lagi nanti.');
+        return;
+      }
+      await _saveDownloadFile(imageDownloadFile(bytes));
+      return;
+    }
+    final index = int.tryParse(choice.substring('file:'.length));
+    if (index != null && index >= 0 && index < options.length) {
+      await _saveDownloadFile(options[index]);
+    }
+  }
+
+  Future<Uint8List?> _messageImageBytes(ChatMessage message) async {
+    try {
+      if (message.imageBase64 != null) {
+        return base64Decode(message.imageBase64!);
+      }
+      if (message.imageUrl != null) {
+        final response = await http
+            .get(Uri.parse(message.imageUrl!))
+            .timeout(const Duration(seconds: 30));
+        if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
+          return response.bodyBytes;
+        }
+      }
+    } catch (_) {
+      return null;
+    }
+    return null;
+  }
+
+  Future<void> _saveDownloadFile(AiDownloadFile file) async {
+    try {
+      final savedPath = await FilePicker.saveFile(
+        dialogTitle: file.label,
+        fileName: file.fileName,
+        bytes: file.bytes,
+      );
+      if (!mounted) return;
+      if (savedPath == null) {
+        _showMessage('Penyimpanan dibatalkan.');
+      } else {
+        _showMessage('Tersimpan sebagai ${file.fileName}.');
+      }
+    } catch (_) {
+      _showMessage('File tidak bisa disimpan di perangkat ini.');
+    }
+  }
+
   Future<void> _pickAttachments({required bool images}) async {
     if (_streaming) return;
     if (_pendingAttachments.length >= maxAttachmentsPerMessage) {
@@ -1295,7 +1408,7 @@ class _TexoChatAppState extends State<TexoChatApp> {
         type: FileType.custom,
         allowedExtensions: images
             ? imageExtensions.toList()
-            : [...textExtensions, 'pdf'],
+            : [...textExtensions, 'pdf', 'docx'],
         allowMultiple: true,
         withData: true,
       );
@@ -1366,7 +1479,7 @@ class _TexoChatAppState extends State<TexoChatApp> {
               _SheetAction(
                 icon: Icons.description_outlined,
                 title: 'File dokumen',
-                subtitle: 'TXT, MD, CSV, JSON, kode, PDF, maks 2 MB',
+                subtitle: 'TXT, MD, CSV, JSON, kode, PDF, DOCX, maks 2 MB',
                 onTap: () {
                   Navigator.of(sheetContext).pop();
                   _pickAttachments(images: false);
@@ -1413,7 +1526,7 @@ class _TexoChatAppState extends State<TexoChatApp> {
               _SheetAction(
                 icon: Icons.attach_file,
                 title: 'Lampirkan file',
-                subtitle: 'TXT, MD, CSV, JSON, kode, PDF, maks 2 MB',
+                subtitle: 'TXT, MD, CSV, JSON, kode, PDF, DOCX, maks 2 MB',
                 onTap: () {
                   Navigator.of(sheetContext).pop();
                   _pickAttachments(images: false);
@@ -1928,6 +2041,7 @@ class _MessageView extends StatelessWidget {
     required this.onCopy,
     required this.onRegenerate,
     required this.onOpenLink,
+    required this.onDownload,
   });
 
   final ChatMessage message;
@@ -1935,6 +2049,7 @@ class _MessageView extends StatelessWidget {
   final VoidCallback onCopy;
   final VoidCallback? onRegenerate;
   final Future<void> Function(String url) onOpenLink;
+  final VoidCallback onDownload;
 
   @override
   Widget build(BuildContext context) {
@@ -2067,6 +2182,12 @@ class _MessageView extends StatelessWidget {
                   visualDensity: VisualDensity.compact,
                   onPressed: onCopy,
                   icon: const Icon(Icons.copy_outlined, size: 19),
+                ),
+                IconButton(
+                  tooltip: 'Unduh hasil AI',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onDownload,
+                  icon: const Icon(Icons.download_outlined, size: 19),
                 ),
                 if (message.imageUrl != null)
                   IconButton(
